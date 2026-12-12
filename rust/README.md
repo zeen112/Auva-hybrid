@@ -23,8 +23,9 @@ rust/
 | `syllables` | `SyllableRuns.kt` | glue timed runs into words, keep syllables |
 | `lyric_clock` | `LyricClock.kt` | frame-steered lyric playhead (rate learning, glides, holds) |
 | `playlist` | `PlaylistOrder.kt` | fewest reorder moves for a playlist |
+| `queue_window` | `QueueWindow.kt` | bounded queue window, cycles, shuffle, exclusions |
 
-`cargo test -p auva-core` covers all of them (51 tests).
+`cargo test -p auva-core` covers all of them (60 tests).
 
 On the app side, `RustChordEngine.kt` tries to load `auva_core` once. If the
 library is present it is used by `TrackAnalyzer.chordTimeline`; if not, the

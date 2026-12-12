@@ -9,6 +9,7 @@ pub mod color;
 pub mod eq;
 pub mod lyric_clock;
 pub mod playlist;
+pub mod queue_window;
 pub mod queue;
 pub mod syllables;
 pub mod theory;
