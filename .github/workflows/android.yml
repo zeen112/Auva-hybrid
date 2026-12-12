@@ -62,12 +62,29 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Android Debug APK
+      - name: Create signing key
+        # A release build is the small one (R8 + resource shrinking), but it
+        # needs a signature to be installable. Generated per run: these are
+        # test builds, and an update needs the previous build uninstalled.
+        run: |
+          keytool -genkeypair -v \
+            -keystore auva-release.jks \
+            -storepass auva-hybrid -keypass auva-hybrid \
+            -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
+          {
+            echo "storeFile=auva-release.jks"
+            echo "storePassword=auva-hybrid"
+            echo "keyAlias=auva"
+            echo "keyPassword=auva-hybrid"
+          } > keystore.properties
+
+      - name: Build Android Release APK
         # The watch APK is not bundled: this build is for the phone only.
-        run: ./gradlew :app:assembleDevDebug --no-daemon -Pbitchord.bundleWear=false
+        run: ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: auva-hybrid-dev-debug
-          path: app/build/outputs/apk/dev/debug/*.apk
+          name: auva-hybrid-dev-release
+          path: app/build/outputs/apk/dev/release/*.apk
