@@ -1,0 +1,11 @@
+//! Auva's Rust core.
+//!
+//! The Android UI stays Kotlin/Compose; the parts that are pure computation
+//! move here and are reached over JNI (see the `auva-jni` crate). This crate
+//! has no Android dependency, so `cargo test` runs it on the host.
+
+pub mod chord;
+pub mod timeline;
+
+pub use chord::{ChordAnalyzer, ChordSegment};
+pub use timeline::{chord_at, chords_in_range, for_lines, for_words};

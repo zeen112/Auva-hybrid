@@ -1,0 +1,10 @@
+[package]
+name = "auva-core"
+edition = "2021"
+license = "GPL-3.0-only"
+version = "0.1.0"
+description = "Rust core for Auva: chord estimation and reusable DSP primitives."
+
+[lib]
+name = "auva_core"
+path = "src/lib.rs"

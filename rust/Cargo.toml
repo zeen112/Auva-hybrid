@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["auva-core", "auva-jni"]
+
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

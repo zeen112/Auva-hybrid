@@ -1,0 +1,15 @@
+[package]
+name = "auva-jni"
+edition = "2021"
+license = "GPL-3.0-only"
+version = "0.1.0"
+description = "JNI bridge that exposes Auva's Rust core to the Android app."
+
+[lib]
+name = "auva_core"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+auva-core = { path = "../auva-core" }
+jni = { version = "0.21", features = ["invocation"] }
