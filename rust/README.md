@@ -11,14 +11,42 @@ rust/
 
 ## What is ported now
 
-`auva-core::chord` is the Rust port of the Kotlin `ChordAnalyzer`
-(`app/src/main/java/com/music/bitchord/playback/smart/ChordAnalyzer.kt`):
-FFT chroma, major/minor template matching, smoothing and segment merging.
-The block-based `feed` is the same optimization the Kotlin side uses.
+| Rust module | Kotlin source | What it is |
+|---|---|---|
+| `chord` | `ChordAnalyzer.kt` | streaming chroma chord estimation |
+| `timeline` | `ChordTimeline.kt` | chord lookup, ranges, batch word/line mapping |
+| `theory` | `ChordLibrary.kt` (theory half) | note names, parse, transpose, simplify, pitch classes |
+| `eq` | `EqualizerCurve.kt`, `PeakLimiter.kt` | ten EQ slots, tone pad, preamp, peak catcher |
+| `color` | `ColorUtils.kt` | HSL both ways and relative luminance |
+| `version_map` | `VersionTimeMap.kt` | song/music-video position mapping |
+| `queue` | `QueueBuilder.kt` | de-duplication and per-artist caps for radio |
+| `syllables` | `SyllableRuns.kt` | glue timed runs into words, keep syllables |
+
+`cargo test -p auva-core` covers all of them (33 tests).
 
 On the app side, `RustChordEngine.kt` tries to load `auva_core` once. If the
 library is present it is used by `TrackAnalyzer.chordTimeline`; if not, the
 Kotlin engine takes over, so a build without the native module still works.
+The other modules are ported and tested but not yet wired through JNI.
+
+## What cannot be converted, and the way around it
+
+The rest of the app is not "logic that happens to be written in Kotlin" but
+Android itself:
+
+- **Compose UI** (`sharedUi`, screens, animation) has no mechanical Rust
+  equivalent. Keep it as the thin shell and put every decision it reads behind
+  a Rust call. A fully Rust UI is a rewrite, not a conversion: Slint or Dioxus
+  on Android are the realistic options if that is ever wanted.
+- **Android framework surfaces** (Activity, media session, notifications,
+  widgets, Dynamic Island overlay, WebView) must stay Kotlin/Java; Rust can own
+  their state machines through JNI callbacks.
+- **Media3 playback and audio I/O** stay on the Android side; Rust can own
+  queue policy, DSP and analysis (the EQ math is already here).
+
+So the plan is: move pure computation into `auva-core`, wire it through
+`auva-jni` one module at a time (chord analysis is wired), and keep the Android
+shell as small as possible.
 
 ## Test the core
 

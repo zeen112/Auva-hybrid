@@ -5,8 +5,13 @@
 //! has no Android dependency, so `cargo test` runs it on the host.
 
 pub mod chord;
+pub mod color;
+pub mod eq;
+pub mod queue;
+pub mod syllables;
 pub mod theory;
 pub mod timeline;
+pub mod version_map;
 
 pub use chord::{ChordAnalyzer, ChordSegment};
 pub use theory::{ChordQuality, ChordTone};
