@@ -142,7 +142,7 @@ android {
         create("dev") {
             dimension = "env"
             applicationId = "com.dev.auva"
-            resValue("string", "app_name", "Auva Dev")
+            resValue("string", "app_name", "Auva")
         }
         create("prod") {
             dimension = "env"

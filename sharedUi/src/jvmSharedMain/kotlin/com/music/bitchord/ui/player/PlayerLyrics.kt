@@ -2707,7 +2707,7 @@ internal fun LyricsPanel(
                 imageVector = BitChordIcons.Guitar,
                 contentDescription = stringResource(Res.string.chord_settings),
                 tint = Color.White.copy(alpha = 0.92f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = if (chordStatus != null) chordStatus else "$modeLabel · ${stringResource(Res.string.chord_base_key, chordKeyName)}",

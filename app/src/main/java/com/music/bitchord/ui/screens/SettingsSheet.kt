@@ -2291,53 +2291,69 @@ fun SettingsScreen(
             val appIconTitle = stringResource(R.string.app_icon)
             row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
-                SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AppIcon.entries.forEach { option ->
-                        val selected = option == selectedIcon
-                        Column(
-                            modifier = Modifier
-                                .width(84.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    selectedIcon = option
-                                    AppIcon.apply(context, option)
-                                }
-                                .padding(vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            // Every icon goes through the same adaptive drawable and
-                            // the same rounded mask, so none is square while another
-                            // is round and all previews are the same size.
-                            AndroidView(
-                                factory = { ctx ->
-                                    android.widget.ImageView(ctx).apply {
-                                        setImageResource(option.iconRes)
-                                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                                    }
-                                },
+                var showIconPicker by remember { mutableStateOf(false) }
+                SettingsRow(
+                    icon = SfIcons.Apps,
+                    title = appIconTitle,
+                    subtitle = stringResource(selectedIcon.labelRes),
+                    onClick = { showIconPicker = true },
+                )
+                if (showIconPicker) {
+                    AlertDialog(
+                        onDismissRequest = { showIconPicker = false },
+                        title = { Text(appIconTitle) },
+                        text = {
+                            FlowRow(
                                 modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(22.dp)),
-                            )
-                            Text(
-                                text = stringResource(option.labelRes),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
-                    }
+                                    .fillMaxWidth()
+                                    .heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AppIcon.entries.forEach { option ->
+                                    val selected = option == selectedIcon
+                                    Column(
+                                        modifier = Modifier
+                                            .width(72.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                selectedIcon = option
+                                                AppIcon.apply(context, option)
+                                                showIconPicker = false
+                                            }
+                                            .padding(vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                android.widget.ImageView(ctx).apply {
+                                                    setImageResource(option.iconRes)
+                                                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(18.dp)),
+                                        )
+                                        Text(
+                                            text = stringResource(option.labelRes),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showIconPicker = false }) { Text("Tutup") }
+                        },
+                    )
                 }
             }
         }

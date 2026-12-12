@@ -426,7 +426,7 @@ object MusicVideoEngine {
             }
             if (loadedId != videoId) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
-            if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
+            if (stream == null) {
                 noPicture += videoId
                 loadedId = null
                 return@launch
@@ -523,9 +523,6 @@ object MusicVideoEngine {
             exo.playbackParameters = PlaybackParameters(speed)
         }
     }
-
-    /** Narrower than this is a cover held still, not a picture worth showing. */
-    private const val MIN_VIDEO_ASPECT = 1.2f
 
     /** Where Auto opens, as on the web player: the top of YouTube's H.264 ladder. */
     private const val AUTO_HEIGHT = 1080

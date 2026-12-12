@@ -20,6 +20,7 @@ package com.music.bitchord.playback.smart
 import android.media.MediaDataSource
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.max
 
@@ -81,29 +82,53 @@ object MixWaveform {
             }
             val binStep = binsPerSecond / rate
             var position = (at - fromSeconds) * binsPerSecond
-            var bin = -1
-            var binEnd = 0.0
-            for (index in samples.indices) {
+            var index = 0
+            val first = if (position >= 0.0) 0 else ceil(-position / binStep).toInt().coerceAtMost(samples.size)
+            while (index < first) {
                 val x = samples[index]
                 l1 += lowA * (x - l1)
                 l2 += lowA * (l1 - l2)
                 h1 += highA * (x - h1)
                 h2 += highA * (h1 - h2)
-                if (position >= 0.0) {
-                    if (position >= binEnd) {
-                        bin = position.toInt()
-                        if (bin >= bins) break
-                        binEnd = bin + 1.0
-                    }
-                    val lo = abs(l2)
-                    val mi = abs(h2 - l2)
-                    val hi = abs(x - h2)
-                    if (lo > low[bin]) low[bin] = lo
-                    if (mi > mid[bin]) mid[bin] = mi
-                    if (hi > high[bin]) high[bin] = hi
-                }
                 position += binStep
+                index++
             }
+            if (index >= samples.size) return@streamRegion
+            var bin = position.toInt()
+            if (bin >= bins) return@streamRegion
+            var binEnd = bin + 1.0
+            var lowPeak = low[bin]
+            var midPeak = mid[bin]
+            var highPeak = high[bin]
+            while (index < samples.size) {
+                val x = samples[index]
+                l1 += lowA * (x - l1)
+                l2 += lowA * (l1 - l2)
+                h1 += highA * (x - h1)
+                h2 += highA * (h1 - h2)
+                if (position >= binEnd) {
+                    low[bin] = lowPeak
+                    mid[bin] = midPeak
+                    high[bin] = highPeak
+                    bin = position.toInt()
+                    if (bin >= bins) return@streamRegion
+                    binEnd = bin + 1.0
+                    lowPeak = low[bin]
+                    midPeak = mid[bin]
+                    highPeak = high[bin]
+                }
+                val lo = abs(l2)
+                if (lo > lowPeak) lowPeak = lo
+                val mi = abs(h2 - l2)
+                if (mi > midPeak) midPeak = mi
+                val hi = abs(x - h2)
+                if (hi > highPeak) highPeak = hi
+                position += binStep
+                index++
+            }
+            low[bin] = lowPeak
+            mid[bin] = midPeak
+            high[bin] = highPeak
         } ?: return null
         normalizeTogether(low, mid, high)
         return Bands(low, mid, high, decodedFrom = decoded.second)

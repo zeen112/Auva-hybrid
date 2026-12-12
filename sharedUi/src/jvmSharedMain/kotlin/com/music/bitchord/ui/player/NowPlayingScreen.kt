@@ -1215,6 +1215,15 @@ fun NowPlayingScreen(
     }
     // Whether the picture has a frame on screen; the still frame shows until then.
     var videoRendered by remember(song.videoId) { mutableStateOf(false) }
+    var videoStalled by remember(song.videoId) { mutableStateOf(false) }
+    LaunchedEffect(videoMode, song.videoId, videoRendered) {
+        if (videoMode && !videoRendered) {
+            delay(8_000)
+            videoStalled = true
+        } else {
+            videoStalled = false
+        }
+    }
     // The picture's shape, read only at layout (see the sleeve's card rect), so
     // a new aspect re-lays the sleeve out without recomposing the player.
     val videoAspectState = PlayerPlatform.host.musicVideoAspect.collectAsStateWithLifecycle()
@@ -2481,7 +2490,7 @@ fun NowPlayingScreen(
                     song = song,
                     isPlaying = isPlaying,
                     artRequest = art.request,
-                    rendered = videoRendered,
+                    rendered = videoRendered || videoStalled,
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
                     onOpenQuality = { showVideoQuality = true },
@@ -2693,7 +2702,7 @@ fun NowPlayingScreen(
                                             }
                                             .background(Color.Black),
                                     ) {
-                                        if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                        if (!videoRendered && !videoStalled) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
                                             videoId = song.videoId,
                                             fit = !squareVideo,
@@ -2748,7 +2757,7 @@ fun NowPlayingScreen(
                                     overlayOpen = { overlayOpen.value },
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview) {
+                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview && !videoMode) {
                                 {
                                     CurrentLyricStrip(
                                         lines = lyricsTranslation.displayedLyrics,
@@ -4442,7 +4451,7 @@ fun NowPlayingScreen(
                                 ) {
                                     // Black with a spinner under the picture until
                                     // its first frame lands.
-                                    if (!videoRendered) {
+                                    if (!videoRendered && !videoStalled) {
                                         VideoLoadingBackdrop(
                                             Modifier
                                                 .fillMaxSize()
@@ -4942,7 +4951,7 @@ fun NowPlayingScreen(
                             .height(lyricSlotHeight),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                    if (!lyricsOpen && syncedLyricsEnabled && !hideLyricsPreview) {
+                    if (!lyricsOpen && syncedLyricsEnabled && !hideLyricsPreview && !videoMode) {
                         CurrentLyricStrip(
                             lines = lyricsTranslation.displayedLyrics,
                             trackKey = song.videoId,
