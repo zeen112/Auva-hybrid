@@ -726,12 +726,19 @@ object Innertube {
         }
 
     /** The next page of a filtered search result. */
-    suspend fun searchContinuation(token: String): JsonObject = postMusic(
-        endpoint = "search",
-        query = mapOf("ctoken" to token, "continuation" to token, "type" to "next"),
-        region = searchRegion,
-    ) {
-        put("continuation", token)
+    suspend fun searchContinuation(token: String, anonymous: Boolean = false): JsonObject {
+        // The web client passes the token in the body and the older query-string
+        // form is still honoured; both are sent so either is enough.
+        val query = mapOf("ctoken" to token, "continuation" to token, "type" to "next")
+        return if (anonymous) {
+            postMusicAnonymous(endpoint = "search", region = searchRegion, query = query) {
+                put("continuation", token)
+            }
+        } else {
+            postMusic(endpoint = "search", query = query, region = searchRegion) {
+                put("continuation", token)
+            }
+        }
     }
 
     /**
@@ -1285,6 +1292,7 @@ object Innertube {
         endpoint: String,
         /** The context's `gl`; null sends none. */
         region: String? = currentRegion,
+        query: Map<String, String> = emptyMap(),
         /** Which client to ask as; the web one unless a caller needs another. */
         clientId: String = WEB_REMIX_CLIENT_ID,
         clientName: String = "WEB_REMIX",
@@ -1302,6 +1310,7 @@ object Innertube {
                 header("X-YouTube-Client-Version", clientVersion)
                 header("Accept-Language", acceptLanguageHeader)
                 parameter("hl", currentLanguage)
+                query.forEach { (key, value) -> parameter(key, value) }
                 visitorData?.let { header("X-Goog-Visitor-Id", it) }
                 // No Cookie / Authorization headers — anonymous request.
                 setBody(

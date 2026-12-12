@@ -2526,10 +2526,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // see [SourceResolver.substituteForYouTube] — which upgrades
                 // the ones it holds without any of them having to be a
                 // separate row to pick between.
-                // Signed in whenever there is an account: YouTube ranks a
-                // search by the listener's history, and an anonymous one is
-                // what filled results with songs the user never plays.
-                val result = YtMusicRepository.searchPage(request.query, request.filter, anonymous = false)
+                // Signed in whenever there is an account, unless search is
+                // frozen: then the request is anonymous so YouTube/Google
+                // cannot record it in the account's history.
+                val result = YtMusicRepository.searchPage(
+                    request.query,
+                    request.filter,
+                    anonymous = AppSettings.freezeSearch.value,
+                )
                 // A search that has been superseded shouldn't land on screen,
                 // whether it succeeded or failed.
                 if (request.requestId != newestRequestId.get()) return@collectLatest
@@ -2551,7 +2555,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_searchLoadingMore.value) return
         _searchLoadingMore.value = true
         viewModelScope.launch {
-            val next = YtMusicRepository.searchContinuation(token, session.filter)
+            val next = YtMusicRepository.searchContinuation(
+                token,
+                session.filter,
+                anonymous = AppSettings.freezeSearch.value,
+            )
             val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
             if (stillCurrent) {
                 next.onSuccess { page ->

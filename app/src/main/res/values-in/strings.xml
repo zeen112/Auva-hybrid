@@ -1134,6 +1134,8 @@
 
 
     <string name="content_preferences">Preferensi Konten</string>
+    <string name="freeze_search">Bekukan pencarian</string>
+    <string name="freeze_search_subtitle">Pencarian tidak masuk ke riwayat YouTube dan tidak disimpan di perangkat ini</string>
     <string name="hide_recents">Sembunyikan Terkini</string>
     <string name="hide_home_videos">Sembunyikan video dari Beranda</string>
     <string name="hide_home_videos_subtitle">Rak yang hanya berisi video ikut disembunyikan. Pencarian, artis, dan playlist tetap menampilkannya</string>

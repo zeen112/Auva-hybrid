@@ -334,6 +334,7 @@ fun SettingsScreen(
     val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
     val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
+    val freezeSearch by AppSettings.freezeSearch.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
@@ -1052,6 +1053,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setHideRecents(!hideRecents) },
+                )
+            }
+            val freezeSearchTitle = stringResource(R.string.freeze_search)
+            row(freezeSearchTitle, "freeze", "search", "history", "privacy", "incognito", "anonymous") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = freezeSearchTitle,
+                    subtitle = stringResource(R.string.freeze_search_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = freezeSearch,
+                            onCheckedChange = AppSettings::setFreezeSearch,
+                        )
+                    },
+                    onClick = { AppSettings.setFreezeSearch(!freezeSearch) },
                 )
             }
             val hideHomeVideosTitle = stringResource(R.string.hide_home_videos)
