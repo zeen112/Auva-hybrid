@@ -7,6 +7,8 @@
 pub mod chord;
 pub mod color;
 pub mod eq;
+pub mod lyric_clock;
+pub mod playlist;
 pub mod queue;
 pub mod syllables;
 pub mod theory;
@@ -14,5 +16,6 @@ pub mod timeline;
 pub mod version_map;
 
 pub use chord::{ChordAnalyzer, ChordSegment};
+pub use lyric_clock::{LyricClock, LyricClockReading};
 pub use theory::{ChordQuality, ChordTone};
 pub use timeline::{chord_at, chords_in_range, for_lines, for_words};
