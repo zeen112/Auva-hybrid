@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -94,6 +96,11 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.data.stats.ReplayPeriod
+import com.music.bitchord.data.stats.ReplaySummary
+import com.music.bitchord.data.stats.StreakStatus
+import com.music.bitchord.ui.components.StreakFlame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -986,10 +993,12 @@ private fun PartyAvatar(url: String?, size: Dp = ICON_SIZE) {
 
 @Composable
 private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = false, onKick: () -> Unit = {}) {
+    var showProfile by remember(member.memberId) { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .clickable { showProfile = true }
             .padding(horizontal = ROW_INSET, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1046,6 +1055,129 @@ private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = fa
         } else if (canKick) {
             TextButton(onClick = onKick) { Text(stringResource(R.string.listen_together_remove)) }
         }
+    }
+    if (showProfile) {
+        MemberProfileDialog(member = member, isYou = isYou, onDismiss = { showProfile = false })
+    }
+}
+
+@Composable
+private fun MemberProfileDialog(member: PartyMember, isYou: Boolean, onDismiss: () -> Unit) {
+    val streak by produceState<StreakStatus?>(null, isYou) {
+        value = if (isYou) runCatching { ListeningStats.streak() }.getOrNull() else null
+    }
+    val summary by produceState<ReplaySummary?>(null, isYou) {
+        value = if (isYou) runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull() else null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+        title = { Text("Profil anggota") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (member.avatarUrl != null) {
+                        AsyncImage(
+                            model = member.avatarUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(84.dp).clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            text = member.displayName.take(1).uppercase(),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = member.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isYou) Badge("Kamu")
+                    if (member.isHost) Badge(stringResource(R.string.listen_together_host))
+                    if (!member.connected) Badge(stringResource(R.string.listen_together_away))
+                }
+                Spacer(Modifier.height(14.dp))
+                if (member.joinedAtMs > 0) {
+                    ProfileStat("Bergabung", DateFormat.format("d MMM yyyy", member.joinedAtMs).toString())
+                }
+                if (!member.connected && member.lastSeenMs > 0) {
+                    ProfileStat("Terakhir terlihat", DateFormat.format("d MMM, HH:mm", member.lastSeenMs).toString())
+                }
+                if (isYou) {
+                    streak?.let { value ->
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StreakFlame(streakDays = value.current, size = 30.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "${value.current} hari beruntun",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Rekor ${value.longest} hari",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    summary?.let { value ->
+                        Spacer(Modifier.height(8.dp))
+                        ProfileStat("Total mendengarkan", "${value.minutes} menit")
+                        value.artists.firstOrNull()?.let { ProfileStat("Artis teratas", it.title) }
+                        value.songs.firstOrNull()?.let { ProfileStat("Lagu teratas", it.song.title) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ProfileStat(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.4f),
+        )
     }
 }
 

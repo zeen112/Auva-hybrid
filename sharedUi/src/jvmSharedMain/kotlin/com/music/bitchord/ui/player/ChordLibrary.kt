@@ -439,4 +439,27 @@ internal object ChordLibrary {
         }
         return seen.toList()
     }
+
+    fun suggestCapo(chords: List<ChordSegment>, transposeSemitones: Int): Int {
+        val roots = chords.mapNotNull { segment ->
+            parse(segment.name)?.let { transpose(it, transposeSemitones).rootIndex }
+        }.toSet()
+        if (roots.isEmpty()) return 0
+        var best = 0
+        var bestScore = -1
+        for (capo in 0..11) {
+            val score = roots.sumOf { root ->
+                when (((root - capo) % 12 + 12) % 12) {
+                    0, 7, 4, 9 -> 2
+                    2, 5, 11 -> 1
+                    else -> 0
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = capo
+            }
+        }
+        return best
+    }
 }

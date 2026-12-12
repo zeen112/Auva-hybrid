@@ -158,6 +158,24 @@ internal fun ChordSheet(
             onInstrument = { onStateChange(effectiveState.copy(instrument = it)) },
         )
 
+        Spacer(Modifier.height(10.dp))
+        VocalRangeTabs(
+            baseRoot = originalKey.rootIndex,
+            transpose = targetTranspose,
+            onPick = { value ->
+                onStateChange(effectiveState.copy(mode = ChordMode.ORIGINAL, transpose = value))
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        val suggestedCapo = remember(chords, targetTranspose) {
+            ChordLibrary.suggestCapo(chords, targetTranspose)
+        }
+        CapoSuggestionRow(
+            suggested = suggestedCapo,
+            current = effectiveState.capo,
+            onUse = { onStateChange(effectiveState.copy(capo = it)) },
+        )
+
         Spacer(Modifier.height(14.dp))
         Text(
             text = stringResource(Res.string.chord_base_key, displayKey),
@@ -329,6 +347,82 @@ private fun InstrumentTabs(instrument: ChordInstrument, onInstrument: (ChordInst
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+internal enum class VocalRange(val label: String, val centerMidi: Int) {
+    SOPRAN("Sopran", 72),
+    ALTO("Alto", 65),
+    TENOR("Tenor", 60),
+    BARITON("Bariton", 57),
+    BASS("Bass", 52);
+
+    fun transposeFor(rootIndex: Int): Int {
+        var shift = ((centerMidi - (60 + rootIndex)) % 12 + 12) % 12
+        if (shift > 6) shift -= 12
+        return shift
+    }
+}
+
+@Composable
+private fun VocalRangeTabs(baseRoot: Int, transpose: Int, onPick: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        VocalRange.entries.forEach { range ->
+            val value = range.transposeFor(baseRoot)
+            val selected = ((transpose - value) % 12 + 12) % 12 == 0
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.07f))
+                    .clickable { onPick(value) }
+                    .semantics { role = Role.Tab; contentDescription = range.label }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = range.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = Color.White.copy(alpha = if (selected) 1f else 0.72f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapoSuggestionRow(suggested: Int, current: Int, onUse: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Saran capo: $suggested",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = if (current == suggested) 0.06f else 0.14f))
+                .clickable(enabled = current != suggested) { onUse(suggested) }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        ) {
+            Text(
+                text = if (current == suggested) "Dipakai" else "Pakai",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = if (current == suggested) 0.45f else 0.95f),
+            )
         }
     }
 }

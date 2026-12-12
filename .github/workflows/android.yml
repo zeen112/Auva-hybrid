@@ -81,10 +81,10 @@ jobs:
 
       - name: Build Android Release APK
         # The watch APK is not bundled: this build is for the phone only.
-        run: ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
+        run: ./gradlew :app:assembleProdRelease --no-daemon -Pbitchord.bundleWear=false
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: auva-hybrid-dev-release
-          path: app/build/outputs/apk/dev/release/*.apk
+          name: auva-hybrid-release
+          path: app/build/outputs/apk/prod/release/*.apk

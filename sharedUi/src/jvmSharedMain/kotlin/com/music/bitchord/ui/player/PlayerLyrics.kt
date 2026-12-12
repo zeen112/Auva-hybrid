@@ -591,10 +591,10 @@ internal fun LyricsStatusWithChange(
 }
 
 internal fun adjustedLyricsPosition(positionMs: Long, offsetMs: Int): Long =
-    (positionMs - offsetMs.toLong()).coerceAtLeast(0L)
+    (positionMs + offsetMs.toLong()).coerceAtLeast(0L)
 
 internal fun adjustedLyricsSeekTarget(lineTimeMs: Long, offsetMs: Int): Long =
-    (lineTimeMs + offsetMs.toLong()).coerceAtLeast(0L)
+    (lineTimeMs - offsetMs.toLong()).coerceAtLeast(0L)
 
 /**
  * Lyrics offsets are per song: set on one track, they must not follow the
