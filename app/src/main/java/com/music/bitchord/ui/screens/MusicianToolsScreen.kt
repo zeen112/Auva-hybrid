@@ -75,6 +75,7 @@ private enum class ToolTab(val label: String) {
     METRONOME("Metronom"),
     CHORD("Chord"),
     CIRCLE("Circle of fifths"),
+    LIBRARY("Pustaka"),
 }
 
 private val NoteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -100,6 +101,7 @@ fun MusicianToolsScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by remember { mutableStateOf(ToolTab.TUNER) }
+    val libraryDoctorState = rememberLibraryDoctorState()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -156,13 +158,14 @@ fun MusicianToolsScreen(
             ToolTab.METRONOME -> MetronomeTool()
             ToolTab.CHORD -> ChordFinderTool()
             ToolTab.CIRCLE -> CircleOfFifthsTool()
+            ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun ToolCard(title: String, content: @Composable () -> Unit) {
+internal fun ToolCard(title: String, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(22.dp),
