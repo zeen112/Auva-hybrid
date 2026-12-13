@@ -210,6 +210,7 @@ import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.HandoffScreen
 import com.music.bitchord.ui.screens.MixScreen
+import com.music.bitchord.ui.screens.MusicianToolsScreen
 import com.music.bitchord.ui.screens.PosterLaguScreen
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.ui.screens.StreakScreen
@@ -3518,6 +3519,8 @@ private fun BitChordApp(
                 },
                 contentPadding = listPadding,
             )
+        } else if (pageRoute == AppRoute.MusicianTools) {
+            MusicianToolsScreen(contentPadding = listPadding)
         } else if (pageRoute == AppRoute.Streak) {
             StreakScreen(
                 streak = listeningStreak,
@@ -3696,6 +3699,7 @@ private fun BitChordApp(
                 onSources = { navigator.push(AppRoute.Sources) },
                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                 onHandoff = { navigator.push(AppRoute.Handoff) },
+                onMusicianTools = { navigator.push(AppRoute.MusicianTools) },
                 onOpenAbout = { navigator.push(AppRoute.About) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onAppLanguage = { showAppLanguage = true },
@@ -4554,6 +4558,7 @@ private fun BitChordApp(
                         AppRoute.Mix -> "Auva Mix"
                         AppRoute.PosterLagu -> "Poster lagu"
                         AppRoute.Handoff -> "Pindahkan pemutaran"
+                        AppRoute.MusicianTools -> "Perkakas musisi"
                         AppRoute.About -> "Tentang Auva"
                         AppRoute.Suasana -> stringResource(R.string.suasana)
                         AppRoute.MemoryCards -> stringResource(R.string.memory_cards)

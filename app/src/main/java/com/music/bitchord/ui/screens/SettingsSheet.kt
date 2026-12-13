@@ -224,6 +224,7 @@ fun SettingsScreen(
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
     onHandoff: () -> Unit,
+    onMusicianTools: () -> Unit,
     onOpenAbout: () -> Unit,
     onWearOs: () -> Unit,
     onAppLanguage: () -> Unit,
@@ -564,6 +565,15 @@ fun SettingsScreen(
                         title = handoffTitle,
                         subtitle = "Kirim atau terima antrian lewat kode QR",
                         onClick = onHandoff,
+                    )
+                }
+                val toolsTitle = "Perkakas musisi"
+                row(toolsTitle, "tuner", "metronom", "chord", "circle", "musik") {
+                    SettingsRow(
+                        icon = SfIcons.GraphicEq,
+                        title = toolsTitle,
+                        subtitle = "Tuner, metronom, pencari chord, circle of fifths",
+                        onClick = onMusicianTools,
                     )
                 }
                 val replayTitle = stringResource(R.string.replay)
