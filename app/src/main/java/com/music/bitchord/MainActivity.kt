@@ -208,6 +208,7 @@ import com.music.bitchord.ui.screens.MemoryCardsScreen
 import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.AboutScreen
+import com.music.bitchord.ui.screens.HandoffScreen
 import com.music.bitchord.ui.screens.MixScreen
 import com.music.bitchord.ui.screens.PosterLaguScreen
 import com.music.bitchord.ui.screens.SettingsScreen
@@ -3499,6 +3500,24 @@ private fun BitChordApp(
                     }
                 },
             )
+        } else if (pageRoute == AppRoute.Handoff) {
+            HandoffScreen(
+                queue = player.queue,
+                queueIndex = player.queueIndex,
+                positionMs = player.position.positionMs,
+                isPlaying = player.isPlaying,
+                onAccept = { songs, index, position, playing ->
+                    if (songs.isNotEmpty()) {
+                        playFrom(songs, index, QueueSource("Handoff", PlaybackSourceType.QUEUE))
+                        scope.launch {
+                            delay(600)
+                            controller?.seekTo(position.coerceAtLeast(0L))
+                            if (!playing) controller?.pause()
+                        }
+                    }
+                },
+                contentPadding = listPadding,
+            )
         } else if (pageRoute == AppRoute.Streak) {
             StreakScreen(
                 streak = listeningStreak,
@@ -3676,6 +3695,7 @@ private fun BitChordApp(
                 onTranslationLanguage = { showTranslationLanguage = true },
                 onSources = { navigator.push(AppRoute.Sources) },
                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
+                onHandoff = { navigator.push(AppRoute.Handoff) },
                 onOpenAbout = { navigator.push(AppRoute.About) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onAppLanguage = { showAppLanguage = true },
@@ -4533,6 +4553,7 @@ private fun BitChordApp(
                         AppRoute.Streak -> "Statistik"
                         AppRoute.Mix -> "Auva Mix"
                         AppRoute.PosterLagu -> "Poster lagu"
+                        AppRoute.Handoff -> "Pindahkan pemutaran"
                         AppRoute.About -> "Tentang Auva"
                         AppRoute.Suasana -> stringResource(R.string.suasana)
                         AppRoute.MemoryCards -> stringResource(R.string.memory_cards)
