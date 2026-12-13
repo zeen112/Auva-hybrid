@@ -72,8 +72,6 @@ import kotlin.math.max
 
 internal enum class PartyRoomTab { QUEUE, COMMENTS, REQUESTS }
 
-private val GROUP_INSET = 16.dp
-
 @Composable
 internal fun PartyRoomTabs(
     state: ListenTogether.State,
@@ -86,38 +84,49 @@ internal fun PartyRoomTabs(
     val youName = state.you?.displayName?.ifBlank { "Kamu" } ?: "Kamu"
     val isHost = state.you?.isHost == true
 
-    SettingsGroup(header = "Ruang sosial", footer = "Komentar dan request lokal di perangkat ini. Sinkron server party belum didukung.")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PartyTabChip("Antrian", tab == PartyRoomTab.QUEUE, Modifier.weight(1f)) { tab = PartyRoomTab.QUEUE }
-        PartyTabChip("Komentar", tab == PartyRoomTab.COMMENTS, Modifier.weight(1f)) { tab = PartyRoomTab.COMMENTS }
-        PartyTabChip("Request", tab == PartyRoomTab.REQUESTS, Modifier.weight(1f)) { tab = PartyRoomTab.REQUESTS }
-    }
-
-    val content: @Composable () -> Unit = {
-        when (tab) {
-            PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
-            PartyRoomTab.COMMENTS -> CommentsPanel(comments = comments, youName = youName)
-            PartyRoomTab.REQUESTS -> RequestsPanel(
-                requests = requests,
-                isHost = isHost,
-                youName = youName,
-                onSearchSongs = onSearchSongs,
-            )
+    SettingsGroup(header = "Ruang sosial", footer = "Komentar dan request lokal di perangkat ini. Sinkron server party belum didukung.") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GROUP_INSET, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PartyTabChip("Antrian", tab == PartyRoomTab.QUEUE, Modifier.weight(1f)) { tab = PartyRoomTab.QUEUE }
+            PartyTabChip("Komentar", tab == PartyRoomTab.COMMENTS, Modifier.weight(1f)) { tab = PartyRoomTab.COMMENTS }
+            PartyTabChip("Request", tab == PartyRoomTab.REQUESTS, Modifier.weight(1f)) { tab = PartyRoomTab.REQUESTS }
         }
-    }
-    if (reduceAnimation) {
-        Box(Modifier.fillMaxWidth().animateContentSize()) { content() }
-    } else {
-        AnimatedContent(
-            targetState = tab,
-            transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(180))) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.98f, animationSpec = tween(120))) },
-            label = "party room tab",
-        ) { content() }
+
+        if (reduceAnimation) {
+            Box(Modifier.fillMaxWidth().animateContentSize()) {
+                when (tab) {
+                    PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
+                    PartyRoomTab.COMMENTS -> CommentsPanel(comments = comments, youName = youName)
+                    PartyRoomTab.REQUESTS -> RequestsPanel(
+                        requests = requests,
+                        isHost = isHost,
+                        youName = youName,
+                        onSearchSongs = onSearchSongs,
+                    )
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(180))) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.98f, animationSpec = tween(120))) },
+                label = "party room tab",
+            ) { selectedTab ->
+                when (selectedTab) {
+                    PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
+                    PartyRoomTab.COMMENTS -> CommentsPanel(comments = comments, youName = youName)
+                    PartyRoomTab.REQUESTS -> RequestsPanel(
+                        requests = requests,
+                        isHost = isHost,
+                        youName = youName,
+                        onSearchSongs = onSearchSongs,
+                    )
+                }
+            }
+        }
     }
 }
 

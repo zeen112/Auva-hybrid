@@ -99,11 +99,11 @@ object TasteMatchStore {
         val maxArtist = artists.maxOfOrNull { it.ms }?.takeIf { it > 0 } ?: 1L
         val maxGenre = genres.maxOfOrNull { it.ms }?.takeIf { it > 0 } ?: 1L
         return current.copy(
-            topArtists = artists.map { it.name },
+            topArtists = artists.map { it.title },
             topSongs = songs.map { "${it.song.title} - ${it.song.artist}" },
-            topGenres = genres.map { it.name },
-            artistWeights = artists.associate { it.name.lowercase() to it.ms.toDouble() / maxArtist.toDouble() },
-            genreWeights = genres.associate { it.name.lowercase() to it.ms.toDouble() / maxGenre.toDouble() },
+            topGenres = genres.map { it.title },
+            artistWeights = artists.associate { it.title.lowercase() to it.ms.toDouble() / maxArtist.toDouble() },
+            genreWeights = genres.associate { it.title.lowercase() to it.ms.toDouble() / maxGenre.toDouble() },
         )
     }
 
