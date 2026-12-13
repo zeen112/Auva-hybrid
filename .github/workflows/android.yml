@@ -64,20 +64,36 @@ jobs:
 
       - name: Create signing key
         # A release build is the small one (R8 + resource shrinking), but it
-        # needs a signature to be installable. Generated per run: these are
-        # test builds, and an update needs the previous build uninstalled.
+        # needs a signature to be installable. The repository's own key comes
+        # from Actions secrets so every build updates the last one in place;
+        # a fork without those secrets gets a throwaway key instead.
+        env:
+          AUVA_KEYSTORE_BASE64: ${{ secrets.AUVA_KEYSTORE_BASE64 }}
+          AUVA_STORE_PASSWORD: ${{ secrets.AUVA_STORE_PASSWORD }}
+          AUVA_KEY_ALIAS: ${{ secrets.AUVA_KEY_ALIAS }}
+          AUVA_KEY_PASSWORD: ${{ secrets.AUVA_KEY_PASSWORD }}
         run: |
-          keytool -genkeypair -v \
-            -keystore auva-release.jks \
-            -storepass auva-hybrid -keypass auva-hybrid \
-            -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
-          {
-            echo "storeFile=auva-release.jks"
-            echo "storePassword=auva-hybrid"
-            echo "keyAlias=auva"
-            echo "keyPassword=auva-hybrid"
-          } > keystore.properties
+          if [ -n "$AUVA_KEYSTORE_BASE64" ]; then
+            printf '%s' "$AUVA_KEYSTORE_BASE64" | base64 -d > auva-release.jks
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=$AUVA_STORE_PASSWORD"
+              echo "keyAlias=$AUVA_KEY_ALIAS"
+              echo "keyPassword=$AUVA_KEY_PASSWORD"
+            } > keystore.properties
+          else
+            keytool -genkeypair -v \
+              -keystore auva-release.jks \
+              -storepass auva-hybrid -keypass auva-hybrid \
+              -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=auva-hybrid"
+              echo "keyAlias=auva"
+              echo "keyPassword=auva-hybrid"
+            } > keystore.properties
+          fi
 
       - name: Build Android Release APK
         # The watch APK is not bundled: this build is for the phone only.
