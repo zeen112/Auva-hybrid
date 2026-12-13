@@ -170,6 +170,7 @@ android {
                 // before installing. Both on is what apksigner verifies in CI.
                 enableV1Signing = true
                 enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

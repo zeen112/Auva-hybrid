@@ -498,7 +498,11 @@ object ListeningStats {
                 }
             }
         }
-        computeStreak(dayMs, today)
+        computeStreak(
+            dayMs,
+            today,
+            com.music.bitchord.data.settings.AppSettings.recoveredStreakDates(),
+        )
     }
 
     /**
@@ -507,8 +511,13 @@ object ListeningStats {
      * [longest] is the best run anywhere in the history, not just the live
      * one: a broken streak keeps its record.
      */
-    internal fun computeStreak(dayMs: Map<LocalDate, Long>, today: LocalDate): StreakStatus {
-        fun qualifies(date: LocalDate) = (dayMs[date] ?: 0L) >= STREAK_DAY_MS
+    internal fun computeStreak(
+        dayMs: Map<LocalDate, Long>,
+        today: LocalDate,
+        recoveredDays: Set<LocalDate> = emptySet(),
+    ): StreakStatus {
+        fun qualifies(date: LocalDate) =
+            (dayMs[date] ?: 0L) >= STREAK_DAY_MS || date in recoveredDays
         val last = when {
             qualifies(today) -> today
             qualifies(today.minusDays(1)) -> today.minusDays(1)
@@ -522,8 +531,9 @@ object ListeningStats {
         }
         var longest = 0
         var run = 0
-        var day = dayMs.keys.minOrNull()
-        val end = dayMs.keys.maxOrNull()
+        val days = dayMs.keys + recoveredDays
+        var day = days.minOrNull()
+        val end = days.maxOrNull()
         while (day != null && end != null && !day.isAfter(end)) {
             if (qualifies(day)) {
                 run++
@@ -537,7 +547,7 @@ object ListeningStats {
             current = current,
             lastQualified = last,
             longest = maxOf(longest, current),
-            totalDays = dayMs.values.count { it >= STREAK_DAY_MS },
+            totalDays = days.count { qualifies(it) },
         )
     }
 

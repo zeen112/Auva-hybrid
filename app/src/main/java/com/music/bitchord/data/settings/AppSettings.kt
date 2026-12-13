@@ -27,6 +27,7 @@ import com.music.bitchord.ui.player.AutoMixArtworkPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.LocalDate
+import java.time.YearMonth
 
 
 /**
@@ -636,6 +637,9 @@ object AppSettings {
      * (app open, and after a flush) rather than on every composition.
      */
     val listeningStreak = MutableStateFlow(StreakStatus())
+
+    /** Days kept alive by a streak recovery, as ISO dates. At most five per calendar month. */
+    val streakRecoveryDays = MutableStateFlow<Set<String>>(emptySet())
 
     /**
      * Frosts the glass instead of refracting it, for phones the lens shader is too
@@ -1416,6 +1420,7 @@ object AppSettings {
             longest = prefs.getInt(KEY_STREAK_LONGEST, 0),
             totalDays = prefs.getInt(KEY_STREAK_TOTAL_DAYS, 0),
         )
+        streakRecoveryDays.value = prefs.getStringSet(KEY_STREAK_RECOVERY_DAYS, emptySet()).orEmpty().toSet()
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
         prewarmPlayer.value = prefs.getBoolean(KEY_PREWARM_PLAYER, true)
         performanceMode.value = prefs.getString(KEY_PERFORMANCE_MODE, "").orEmpty()
@@ -2192,6 +2197,28 @@ object AppSettings {
             .putString(KEY_STREAK_LAST_DATE, status.lastQualified?.toString())
             .apply()
     }
+
+    /** Recovery chances already spent in [month] (default: this month). */
+    fun streakRecoveriesUsed(month: YearMonth = YearMonth.now()): Int =
+        streakRecoveryDays.value.count { day ->
+            runCatching { YearMonth.from(LocalDate.parse(day)) }.getOrNull() == month
+        }
+
+    /**
+     * Spends one recovery on [date], keeping that day in the streak. Refused
+     * once [STREAK_RECOVERIES_PER_MONTH] have been used in its month; the
+     * count starts again with the next month.
+     */
+    fun recoverStreakDay(date: LocalDate = LocalDate.now().minusDays(1)): Boolean {
+        if (streakRecoveriesUsed(YearMonth.from(date)) >= STREAK_RECOVERIES_PER_MONTH) return false
+        val next = streakRecoveryDays.value + date.toString()
+        streakRecoveryDays.value = next
+        prefs.edit().putStringSet(KEY_STREAK_RECOVERY_DAYS, next).apply()
+        return true
+    }
+
+    fun recoveredStreakDates(): Set<LocalDate> =
+        streakRecoveryDays.value.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
 
     fun setProgressiveBlur(value: Boolean) {
         progressiveBlur.value = value
@@ -2999,6 +3026,10 @@ object AppSettings {
     private const val KEY_UPDATE_NOTIFICATIONS = "update_notifications"
     private const val KEY_ISLAND_LYRICS_SHOWN = "island_lyrics_shown"
     private const val KEY_STREAK_TOTAL_DAYS = "listening_streak_total_days"
+    private const val KEY_STREAK_RECOVERY_DAYS = "listening_streak_recovery_days"
+
+    /** Recovery chances per calendar month; the count resets with the month. */
+    const val STREAK_RECOVERIES_PER_MONTH = 5
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"

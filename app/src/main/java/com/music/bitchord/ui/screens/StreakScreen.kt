@@ -115,6 +115,15 @@ fun StreakScreen(
     val progress = if (next == null) 1f else (streak.current.toFloat() / next.minDays).coerceIn(0f, 1f)
     var showTiers by remember { mutableStateOf(false) }
     val showOnHome by AppSettings.showStreakOnHome.collectAsStateWithLifecycle()
+    val recoveryDays by AppSettings.streakRecoveryDays.collectAsStateWithLifecycle()
+    val recovered = remember(recoveryDays) {
+        recoveryDays.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }.toSet()
+    }
+    var nextMissing = streak.lastQualified?.plusDays(1)
+    while (nextMissing != null && nextMissing in recovered) nextMissing = nextMissing.plusDays(1)
+    val missingDay = nextMissing?.takeIf { !it.isAfter(java.time.LocalDate.now().minusDays(1)) }
+    val recoveriesLeft = com.music.bitchord.data.settings.STREAK_RECOVERIES_PER_MONTH -
+        AppSettings.streakRecoveriesUsed(java.time.YearMonth.from(missingDay ?: java.time.LocalDate.now()))
     // The most played songs, artists and albums, from the same history the
     // Replay reads. Loaded once per visit; the screen is a summary, not a chart.
     var period by remember { mutableStateOf(ReplayPeriod.ALL_TIME) }
@@ -279,6 +288,49 @@ fun StreakScreen(
                         checked = showOnHome,
                         onCheckedChange = AppSettings::setShowStreakOnHome,
                     )
+                }
+            }
+        }
+
+        if (streak.current == 0 && streak.longest > 0) {
+            Spacer(Modifier.height(14.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Streak kamu putus",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = when {
+                            missingDay == null -> "Tidak ada hari yang bisa dipulihkan."
+                            recoveriesLeft <= 0 -> "Kesempatan pemulihan bulan ini habis. Kuota direset bulan depan."
+                            else -> "Hari $missingDay terlewat. Tersisa $recoveriesLeft pemulihan bulan ini; kuota direset bulan depan."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            val day = missingDay ?: return@Button
+                            scope.launch {
+                                if (AppSettings.recoverStreakDay(day)) {
+                                    ListeningStats.refreshStreak(force = true)
+                                }
+                            }
+                        },
+                        enabled = missingDay != null && recoveriesLeft > 0,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (recoveriesLeft > 0) "Pulihkan ($recoveriesLeft tersisa)" else "Pulih lagi bulan depan")
+                    }
                 }
             }
         }
