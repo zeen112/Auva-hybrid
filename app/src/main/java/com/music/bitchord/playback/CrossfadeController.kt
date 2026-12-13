@@ -4221,7 +4221,7 @@ class CrossfadeController(
         const val MIX_WAVE_MAX_BINS = 3_000
 
         /** How far ahead of a transition its waveforms start decoding. */
-        const val MIX_PREFETCH_MS = 180_000L
+        const val MIX_PREFETCH_MS = 600_000L
 
         /** How often a paused track's seek-bar marker is re-planned. */
         const val PAUSED_MARKER_STEP_MS = 1_000L

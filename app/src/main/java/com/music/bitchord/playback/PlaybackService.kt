@@ -1126,6 +1126,8 @@ class PlaybackService : MediaLibraryService() {
                 swappingMediaId = null
                 return
             }
+            SoundStyleState.onTrackChanged(mediaItem?.mediaId)
+            mediaItem?.mediaId?.let { ChordTimelineStore.request(it) }
 
             // A receiver, if it is the speaker, is put on whatever became
             // current — or it is the one that moved, and this is the phone
@@ -5302,6 +5304,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun lookForBetterCopy(player: ExoPlayer) {
         val item = player.currentMediaItem ?: return
+        if (item.toSong().isVideo) return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         val alreadyPending = QualityUpgrade.isPending(mediaId)
@@ -5425,6 +5428,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun upgradeQualityNow() {
         val player = player ?: return
+        if (player.currentMediaItem?.toSong()?.isVideo == true) return
         val mediaId = player.currentMediaItem?.mediaId ?: return
         // Do not charge the manual cooldown for a command that merely arrived
         // while this track's automatic or manual upgrade was already running.

@@ -15,7 +15,19 @@ enum class SoundStyle {
 }
 
 object SoundStyleState {
+    private val byTrack = mutableMapOf<String, SoundStyle>()
+    private var currentTrack: String? = null
     val style = MutableStateFlow(SoundStyle.NORMAL)
+
+    fun onTrackChanged(mediaId: String?) {
+        currentTrack = mediaId
+        style.value = mediaId?.let { byTrack[it] } ?: SoundStyle.NORMAL
+    }
+
+    fun select(value: SoundStyle) {
+        style.value = value
+        currentTrack?.let { byTrack[it] = value }
+    }
 }
 
 data class SoundStyleParams(

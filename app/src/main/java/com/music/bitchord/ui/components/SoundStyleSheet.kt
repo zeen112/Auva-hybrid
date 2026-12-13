@@ -66,7 +66,7 @@ internal fun SoundStyleSheet(
             IosMenuRow(
                 label = stringResource(style.titleRes()),
                 icon = if (style == selected) SfIcons.Check else null,
-                onClick = { SoundStyleState.style.value = style },
+                onClick = { SoundStyleState.select(style) },
                 description = stringResource(style.subtitleRes()),
                 iconTint = MaterialTheme.colorScheme.primary,
             )
