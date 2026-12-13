@@ -122,7 +122,7 @@ fun StreakScreen(
     var nextMissing = streak.lastQualified?.plusDays(1)
     while (nextMissing != null && nextMissing in recovered) nextMissing = nextMissing.plusDays(1)
     val missingDay = nextMissing?.takeIf { !it.isAfter(java.time.LocalDate.now().minusDays(1)) }
-    val recoveriesLeft = com.music.bitchord.data.settings.STREAK_RECOVERIES_PER_MONTH -
+    val recoveriesLeft = AppSettings.STREAK_RECOVERIES_PER_MONTH -
         AppSettings.streakRecoveriesUsed(java.time.YearMonth.from(missingDay ?: java.time.LocalDate.now()))
     // The most played songs, artists and albums, from the same history the
     // Replay reads. Loaded once per visit; the screen is a summary, not a chart.

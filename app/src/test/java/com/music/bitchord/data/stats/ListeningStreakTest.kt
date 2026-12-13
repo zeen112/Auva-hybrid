@@ -63,6 +63,26 @@ class ListeningStreakTest {
     }
 
     @Test
+    fun `a recovered day bridges the gap`() {
+        val status = ListeningStats.computeStreak(
+            days(1 to 200_000L, 2 to 200_000L, 4 to 200_000L, 5 to 200_000L),
+            today,
+            setOf(LocalDate.of(2026, 12, 3)),
+        )
+        assertEquals(5, status.current)
+        assertEquals(5, status.longest)
+    }
+
+    @Test
+    fun `a recovered day counts toward total days`() {
+        val status = ListeningStats.computeStreak(
+            days(5 to 200_000L), today, setOf(LocalDate.of(2026, 12, 4)),
+        )
+        assertEquals(2, status.current)
+        assertEquals(2, status.totalDays)
+    }
+
+    @Test
     fun `a streak across a month boundary counts`() {
         val dayMs = mapOf(
             LocalDate.of(2026, 11, 30) to 200_000L,
