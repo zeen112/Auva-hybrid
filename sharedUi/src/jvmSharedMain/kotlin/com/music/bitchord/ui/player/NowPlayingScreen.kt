@@ -2707,7 +2707,7 @@ fun NowPlayingScreen(
                                             .background(Color.Black),
                                     ) {
                                         AsyncImage(
-                                            model = artRequest,
+                                            model = art.request,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
@@ -4460,7 +4460,7 @@ fun NowPlayingScreen(
                                         },
                                 ) {
                                     AsyncImage(
-                                        model = artRequest,
+                                        model = art.request,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
