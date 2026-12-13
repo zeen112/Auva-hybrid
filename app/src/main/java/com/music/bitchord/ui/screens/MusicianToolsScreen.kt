@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -75,6 +77,8 @@ private enum class ToolTab(val label: String) {
     METRONOME("Metronom"),
     CHORD("Chord"),
     CIRCLE("Circle of fifths"),
+    PRACTICE("Latihan"),
+    SETLIST("Setlist"),
     LIBRARY("Pustaka"),
 }
 
@@ -99,6 +103,14 @@ private val ChordQualities = listOf(
 fun MusicianToolsScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    currentSong: Song? = null,
+    positionMs: Long = 0L,
+    durationMs: Long = 0L,
+    isPlaying: Boolean = false,
+    onSeek: (Long) -> Unit = {},
+    onTogglePlay: () -> Unit = {},
+    lyrics: List<LyricLine>? = null,
+    onPlaySong: (String) -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(ToolTab.TUNER) }
     val libraryDoctorState = rememberLibraryDoctorState()
@@ -158,6 +170,24 @@ fun MusicianToolsScreen(
             ToolTab.METRONOME -> MetronomeTool()
             ToolTab.CHORD -> ChordFinderTool()
             ToolTab.CIRCLE -> CircleOfFifthsTool()
+            ToolTab.PRACTICE -> PracticeLoopTool(
+                song = currentSong,
+                positionMs = positionMs,
+                isPlaying = isPlaying,
+                onSeek = onSeek,
+                onTogglePlay = onTogglePlay,
+                lyrics = lyrics,
+            )
+            ToolTab.SETLIST -> SetlistTool(
+                currentSong = currentSong,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                onSeek = onSeek,
+                onTogglePlay = onTogglePlay,
+                lyrics = lyrics,
+                onPlaySong = onPlaySong,
+            )
             ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
         }
         Spacer(Modifier.height(24.dp))

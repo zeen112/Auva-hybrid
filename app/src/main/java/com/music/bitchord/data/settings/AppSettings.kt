@@ -256,6 +256,36 @@ data class PinnedSong(
     val thumbnailUrl: String? = null,
 )
 
+@Serializable
+data class PracticeLoopSession(
+    val videoId: String,
+    val aMs: Long? = null,
+    val bMs: Long? = null,
+    val tempoPercent: Int = 100,
+    val bpm: Int = 90,
+    val beats: Int = 4,
+    val accent: Boolean = true,
+)
+
+@Serializable
+data class SetlistSong(
+    val videoId: String,
+    val title: String,
+    val artist: String = "",
+    val thumbnailUrl: String? = null,
+    val key: String = "",
+    val capo: String = "",
+    val tempo: String = "",
+    val note: String = "",
+)
+
+@Serializable
+data class Setlist(
+    val id: String,
+    val name: String,
+    val songs: List<SetlistSong> = emptyList(),
+)
+
 object AppSettings {
 
     private lateinit var prefs: SharedPreferences
@@ -2034,6 +2064,68 @@ object AppSettings {
             .apply()
     }
 
+    fun practiceSession(videoId: String): PracticeLoopSession? {
+        if (videoId.isBlank()) return null
+        val raw = prefs.getString(KEY_PRACTICE_SESSIONS, null) ?: return null
+        return runCatching {
+            val sessions = Json { ignoreUnknownKeys = true }.decodeFromString(
+                ListSerializer(PracticeLoopSession.serializer()),
+                raw,
+            )
+            sessions.firstOrNull { it.videoId == videoId }
+        }.getOrNull()
+    }
+
+    fun setPracticeSession(session: PracticeLoopSession) {
+        if (session.videoId.isBlank()) return
+        val current = runCatching {
+            prefs.getString(KEY_PRACTICE_SESSIONS, null)?.let {
+                Json { ignoreUnknownKeys = true }.decodeFromString(ListSerializer(PracticeLoopSession.serializer()), it)
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        val next = (listOf(session) + current.filterNot { it.videoId == session.videoId }).take(40)
+        prefs.edit()
+            .putString(
+                KEY_PRACTICE_SESSIONS,
+                Json.encodeToJsonElement(ListSerializer(PracticeLoopSession.serializer()), next).toString(),
+            )
+            .apply()
+    }
+
+    fun readSetlists(): List<Setlist> {
+        val raw = prefs.getString(KEY_SETLISTS, null) ?: return emptyList()
+        return runCatching {
+            Json { ignoreUnknownKeys = true }.decodeFromString(ListSerializer(Setlist.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun upsertSetlist(setlist: Setlist) {
+        val current = readSetlists()
+        val existing = current.indexOfFirst { it.id == setlist.id }
+        val next = if (existing >= 0) {
+            current.toMutableList().also { it[existing] = setlist }
+        } else {
+            (listOf(setlist) + current).take(20)
+        }.take(20)
+        prefs.edit()
+            .putString(KEY_SETLISTS, Json.encodeToJsonElement(ListSerializer(Setlist.serializer()), next).toString())
+            .apply()
+    }
+
+    fun deleteSetlist(id: String) {
+        val next = readSetlists().filterNot { it.id == id }
+        prefs.edit()
+            .putString(KEY_SETLISTS, Json.encodeToJsonElement(ListSerializer(Setlist.serializer()), next).toString())
+            .apply()
+    }
+
+    fun replaceSetlists(setlists: List<Setlist>) {
+        val next = setlists.take(20)
+        prefs.edit()
+            .putString(KEY_SETLISTS, Json.encodeToJsonElement(ListSerializer(Setlist.serializer()), next).toString())
+            .apply()
+    }
+
     fun setIslandShapeMode(mode: IslandShapeMode) {
         islandShapeMode.value = mode
         prefs.edit().putString(KEY_ISLAND_SHAPE_MODE, mode.name).apply()
@@ -3081,6 +3173,8 @@ object AppSettings {
     private const val KEY_SMB_USERNAME = "smb_username"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
+    private const val KEY_PRACTICE_SESSIONS = "practice_loop_sessions"
+    private const val KEY_SETLISTS = "musician_setlists"
 
     private const val KEY_DISCORD_USERNAME = "discord_username"
     private const val KEY_DISCORD_NAME = "discord_name"
