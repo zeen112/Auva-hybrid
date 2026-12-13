@@ -3542,7 +3542,27 @@ private fun BitChordApp(
                 contentPadding = listPadding,
             )
         } else if (pageRoute == AppRoute.MusicianTools) {
-            MusicianToolsScreen(contentPadding = listPadding)
+            MusicianToolsScreen(
+                contentPadding = listPadding,
+                currentSong = player.song,
+                positionMs = player.position.positionMs,
+                durationMs = player.durationMs,
+                isPlaying = player.isPlaying,
+                onSeek = { controller?.seekTo(it) },
+                onTogglePlay = { togglePlayPause() },
+                lyrics = lyrics,
+                onPlaySong = { id ->
+                    scope.launch {
+                        val song = YtMusicRepository.song(id).getOrNull()
+                        if (song != null) {
+                            playRadio(song, QueueSource("Perkakas musisi", PlaybackSourceType.SEARCH))
+                        }
+                    }
+                },
+                onPauseMainMusic = { controller?.pause() },
+                onResumeMainMusic = { controller?.play() },
+                onMainMusicIsPlaying = { player.isPlaying },
+            )
         } else if (pageRoute == AppRoute.Streak) {
             StreakScreen(
                 streak = listeningStreak,

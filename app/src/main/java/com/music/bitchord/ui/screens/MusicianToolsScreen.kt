@@ -60,6 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.player.LyricSyncStudioScreen
+import com.music.bitchord.ui.player.stems.StemStudioScreen
+import com.music.bitchord.ui.screens.chords.CommunityChordsScreen
+import com.music.bitchord.ui.screens.social.TasteMatchScreen
+import com.music.bitchord.ui.video.VideoTabScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -80,6 +85,11 @@ private enum class ToolTab(val label: String) {
     PRACTICE("Latihan"),
     SETLIST("Setlist"),
     LIBRARY("Pustaka"),
+    VIDEO("Video"),
+    LYRIC_SYNC("Sinkron lirik"),
+    STEM("Stem"),
+    TASTE("Selera"),
+    COMMUNITY_CHORDS("Chord komunitas"),
 }
 
 private val NoteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -111,13 +121,18 @@ fun MusicianToolsScreen(
     onTogglePlay: () -> Unit = {},
     lyrics: List<LyricLine>? = null,
     onPlaySong: (String) -> Unit = {},
+    onPauseMainMusic: () -> Unit = {},
+    onResumeMainMusic: () -> Unit = {},
+    onMainMusicIsPlaying: () -> Boolean = { false },
 ) {
     var tab by remember { mutableStateOf(ToolTab.TUNER) }
     val libraryDoctorState = rememberLibraryDoctorState()
+    val selfScrolling = tab == ToolTab.VIDEO || tab == ToolTab.LYRIC_SYNC || tab == ToolTab.STEM ||
+        tab == ToolTab.TASTE || tab == ToolTab.COMMUNITY_CHORDS
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .then(if (selfScrolling) Modifier else Modifier.verticalScroll(rememberScrollState()))
             .padding(contentPadding)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
@@ -189,8 +204,43 @@ fun MusicianToolsScreen(
                 onPlaySong = onPlaySong,
             )
             ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
+            ToolTab.VIDEO -> Box(Modifier.weight(1f, fill = true)) {
+                VideoTabScreen(
+                    contentPadding = PaddingValues(0.dp),
+                    onPauseMainMusic = onPauseMainMusic,
+                    onResumeMainMusic = onResumeMainMusic,
+                    onMainMusicIsPlaying = onMainMusicIsPlaying,
+                )
+            }
+            ToolTab.LYRIC_SYNC -> Box(Modifier.weight(1f, fill = true)) {
+                LyricSyncStudioScreen(
+                    lines = lyrics.orEmpty(),
+                    positionMs = positionMs,
+                    onSeek = onSeek,
+                    contentPadding = PaddingValues(0.dp),
+                )
+            }
+            ToolTab.STEM -> Box(Modifier.weight(1f, fill = true)) {
+                StemStudioScreen(
+                    song = currentSong,
+                    contentPadding = PaddingValues(0.dp),
+                )
+            }
+            ToolTab.TASTE -> Box(Modifier.weight(1f, fill = true)) {
+                TasteMatchScreen(
+                    contentPadding = PaddingValues(0.dp),
+                )
+            }
+            ToolTab.COMMUNITY_CHORDS -> Box(Modifier.weight(1f, fill = true)) {
+                CommunityChordsScreen(
+                    song = currentSong,
+                    contentPadding = PaddingValues(0.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(24.dp))
+        if (!selfScrolling) {
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
