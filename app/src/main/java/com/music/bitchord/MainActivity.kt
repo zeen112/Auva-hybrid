@@ -5960,7 +5960,7 @@ private fun BitChordApp(
                 onPlay = {
                     val songs = share.songs.map { PlaylistShareCodec.toSong(it) }
                     if (songs.isNotEmpty()) {
-                        playFrom(songs, 0, QueueSource(share.name, PlaybackSourceType.PLAYLIST))
+                        playFrom(songs, 0, QueueSource(share.name, PlaybackSourceType.SHARED_LINK))
                     } else {
                         Toast.makeText(context, "Tautan playlist rusak", Toast.LENGTH_SHORT).show()
                     }
