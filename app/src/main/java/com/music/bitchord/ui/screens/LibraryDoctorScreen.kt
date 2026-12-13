@@ -56,20 +56,20 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
-private enum class DoctorSource(val label: String) {
+internal enum class DoctorSource(val label: String) {
     LOCAL("Lokal"),
     DOWNLOAD("Unduhan"),
     CACHE("Cache"),
 }
 
-private enum class DoctorIssue(val label: String) {
+internal enum class DoctorIssue(val label: String) {
     DUPLICATE("Duplikat"),
     MISSING_META("Metadata hilang"),
     MISSING_COVER("Cover hilang"),
     CORRUPT("Rusak"),
 }
 
-private data class DoctorItem(
+internal data class DoctorItem(
     val key: String,
     val song: Song,
     val source: DoctorSource,
@@ -81,7 +81,7 @@ private data class DoctorItem(
     val detail: String = "",
 )
 
-private data class DoctorReport(
+internal data class DoctorReport(
     val items: List<DoctorItem> = emptyList(),
     val scannedFiles: Int = 0,
     val scannedAt: Long = 0L,
@@ -101,7 +101,7 @@ internal class LibraryDoctorState {
 internal fun rememberLibraryDoctorState(): LibraryDoctorState = remember { LibraryDoctorState() }
 
 @Composable
-fun LibraryDoctorTool(state: LibraryDoctorState = rememberLibraryDoctorState()) {
+internal fun LibraryDoctorTool(state: LibraryDoctorState = rememberLibraryDoctorState()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by state::report
