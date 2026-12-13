@@ -4,26 +4,13 @@ import com.music.bitchord.ui.icons.SfIcons
 import android.content.Intent
 import android.text.format.DateFormat
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,7 +69,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -110,7 +96,6 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.data.stats.ReplaySummary
@@ -172,7 +157,6 @@ fun ListenTogetherScreen(
     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
     val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
     val activity by ListenTogether.activity.collectAsStateWithLifecycle()
-    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     var codeInput by remember(inviteCode) { mutableStateOf(inviteCode.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -509,52 +493,36 @@ fun ListenTogetherScreen(
             }
         }
 
-        AnimatedContent(
-            targetState = state.inParty,
-            transitionSpec = {
-                if (reduceAnimation) {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 10 })
-                }
-            },
-            label = "listen-together-room",
-        ) { inParty ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (!inParty) {
-                    PartyLanding(
-                        avatarUrl = ListenTogether.myAvatarUrl(),
-                        enabled = signedIn && ListenTogether.hasServer && !busy,
-                        // The last attempt's message does not belong on the next one.
-                        onCreate = {
-                            failure = null
-                            sheet = PartySheet.Create
-                        },
-                        onJoin = {
-                            failure = null
-                            sheet = PartySheet.JoinCode
-                        },
-                    )
-                } else {
-                    InAParty(
-                        state = state,
-                        reduceAnimation = reduceAnimation,
-                        onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
-                        onShare = { sheet = PartySheet.Invite },
-                        onShareLink = shareInvite,
-                        onLeave = { scope.launch { ListenTogether.leaveParty() } },
-                        onSetCapacity = ListenTogether::setMaxMembers,
-                        onSetHostOnlyControl = ListenTogether::setHostOnlyControl,
-                        onKick = ListenTogether::kick,
-                    )
-                    // Inside the party branch on purpose. A log of who skipped what is
-                    // a thing to look back over while a party is running; on the page
-                    // that offers to start one it is a list of somebody else's evening,
-                    // under a button that has not been pressed yet.
-                    PartyActivityList(activity)
-                }
-            }
+        if (!state.inParty) {
+            PartyLanding(
+                avatarUrl = ListenTogether.myAvatarUrl(),
+                enabled = signedIn && ListenTogether.hasServer && !busy,
+                // The last attempt's message does not belong on the next one.
+                onCreate = {
+                    failure = null
+                    sheet = PartySheet.Create
+                },
+                onJoin = {
+                    failure = null
+                    sheet = PartySheet.JoinCode
+                },
+            )
+        } else {
+            InAParty(
+                state = state,
+                onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
+                onShare = { sheet = PartySheet.Invite },
+                onShareLink = shareInvite,
+                onLeave = { scope.launch { ListenTogether.leaveParty() } },
+                onSetCapacity = ListenTogether::setMaxMembers,
+                onSetHostOnlyControl = ListenTogether::setHostOnlyControl,
+                onKick = ListenTogether::kick,
+            )
+            // Inside the party branch on purpose. A log of who skipped what is
+            // a thing to look back over while a party is running; on the page
+            // that offers to start one it is a list of somebody else's evening,
+            // under a button that has not been pressed yet.
+            PartyActivityList(activity)
         }
 
         // Only when nothing is covering it. A sheet is a drawer over the bottom
@@ -830,7 +798,6 @@ private fun CodeCell(
 @Composable
 private fun InAParty(
     state: ListenTogether.State,
-    reduceAnimation: Boolean,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onShareLink: () -> Unit,
@@ -878,7 +845,7 @@ private fun InAParty(
         )
     }
 
-    NowPlayingInTheParty(state = state, reduceAnimation = reduceAnimation)
+    NowPlayingInTheParty(state)
 
     SettingsGroup(
         header = stringResource(
@@ -920,36 +887,9 @@ private fun InAParty(
             )
             RowDivider()
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(animationSpec = if (reduceAnimation) snap() else tween(220)),
-        ) {
-            state.members.forEachIndexed { index, member ->
-                if (index > 0) RowDivider()
-                val row = @Composable {
-                    MemberRow(
-                        member = member,
-                        isYou = member.memberId == state.you?.memberId,
-                        canKick = state.you?.isHost == true && !member.isHost,
-                        playing = member.memberId == state.playback.byMemberId && state.playback.isPlaying && state.playback.track != null,
-                        reduceAnimation = reduceAnimation,
-                        onKick = { onKick(member.memberId) },
-                    )
-                }
-                if (reduceAnimation) {
-                    row()
-                } else {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = tween(220)),
-                        exit = fadeOut(tween(120)),
-                        label = "member-${member.memberId}",
-                    ) {
-                        row()
-                    }
-                }
-            }
+        state.members.forEachIndexed { index, member ->
+            if (index > 0) RowDivider()
+            MemberRow(member = member, isYou = member.memberId == state.you?.memberId, canKick = state.you?.isHost == true && !member.isHost, onKick = { onKick(member.memberId) })
         }
     }
 
@@ -973,25 +913,16 @@ private fun InAParty(
  * prove nothing.
  */
 @Composable
-private fun NowPlayingInTheParty(state: ListenTogether.State, reduceAnimation: Boolean) {
+private fun NowPlayingInTheParty(state: ListenTogether.State) {
     val track = state.playback.track
     var positionMs by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(state.playback.seq, state.playback.isPlaying, state.playback.track?.videoId) {
+    LaunchedEffect(state.playback.seq, state.playback.isPlaying) {
         while (true) {
             positionMs = ListenTogether.partyPositionMs() ?: 0L
             delay(250)
         }
     }
-
-    val progressTarget = track?.durationMs?.takeIf { it > 0L }?.let {
-        (positionMs.toFloat() / it.toFloat()).coerceIn(0f, 1f)
-    } ?: 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = progressTarget,
-        animationSpec = if (reduceAnimation) snap() else tween(durationMillis = 250, easing = LinearEasing),
-        label = "party-progress",
-    )
 
     // Both read before the row is built: they are [stringResource] lookups, and
     // a composable call belongs at a composable call site rather than buried
@@ -1000,58 +931,27 @@ private fun NowPlayingInTheParty(state: ListenTogether.State, reduceAnimation: B
     val nothingPlaying = stringResource(R.string.listen_together_nothing_playing)
 
     SettingsGroup(header = stringResource(R.string.listen_together_now_playing)) {
-        AnimatedContent(
-            targetState = track?.videoId to track?.title,
-            transitionSpec = {
-                if (reduceAnimation) {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 4 }) togetherWith
-                        (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+        SettingsRow(
+            icon = SfIcons.MusicNote,
+            title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
+            subtitle = if (track == null) {
+                connection
+            } else {
+                buildString {
+                    if (track.artist.isNotBlank()) {
+                        append(track.artist)
+                        append(" · ")
+                    }
+                    append(elapsed(positionMs))
+                    track.durationMs?.let {
+                        append(" / ")
+                        append(elapsed(it))
+                    }
+                    append("\n")
+                    append(connection)
                 }
             },
-            label = "party-track",
-        ) { _ ->
-            SettingsRow(
-                icon = SfIcons.MusicNote,
-                title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
-                subtitle = if (track == null) {
-                    connection
-                } else {
-                    buildString {
-                        if (track.artist.isNotBlank()) {
-                            append(track.artist)
-                            append(" · ")
-                        }
-                        append(elapsed(positionMs))
-                        track.durationMs?.let {
-                            append(" / ")
-                            append(elapsed(it))
-                        }
-                        append("\n")
-                        append(connection)
-                    }
-                },
-            )
-        }
-        if (track != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ROW_INSET)
-                    .padding(bottom = 12.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress)
-                        .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
-        }
+        )
     }
 }
 
@@ -1092,71 +992,7 @@ private fun PartyAvatar(url: String?, size: Dp = ICON_SIZE) {
 }
 
 @Composable
-private fun MemberAvatar(member: PartyMember, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (member.avatarUrl != null) {
-            AsyncImage(
-                model = member.avatarUrl,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize().clip(CircleShape),
-            )
-        } else {
-            Text(
-                text = member.displayName.take(1).uppercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PlayingMemberAvatar(member: PartyMember) {
-    val pulse = rememberInfiniteTransition(label = "member-pulse-${member.memberId}")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "member-pulse-scale-${member.memberId}",
-    )
-    val pulseAlpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.78f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "member-pulse-alpha-${member.memberId}",
-    )
-    MemberAvatar(
-        member = member,
-        modifier = Modifier
-            .size(32.dp)
-            .graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
-                alpha = pulseAlpha
-            },
-    )
-}
-
-@Composable
-private fun MemberRow(
-    member: PartyMember,
-    isYou: Boolean,
-    canKick: Boolean = false,
-    playing: Boolean = false,
-    reduceAnimation: Boolean = false,
-    onKick: () -> Unit = {},
-) {
+private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = false, onKick: () -> Unit = {}) {
     var showProfile by remember(member.memberId) { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -1166,10 +1002,26 @@ private fun MemberRow(
             .padding(horizontal = ROW_INSET, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (playing && !reduceAnimation) {
-            PlayingMemberAvatar(member = member)
-        } else {
-            MemberAvatar(member = member, modifier = Modifier.size(32.dp))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (member.avatarUrl != null) {
+                AsyncImage(
+                    model = member.avatarUrl,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp).clip(CircleShape),
+                )
+            } else {
+                Text(
+                    text = member.displayName.take(1).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
