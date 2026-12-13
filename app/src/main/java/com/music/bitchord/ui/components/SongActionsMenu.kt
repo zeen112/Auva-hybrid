@@ -430,6 +430,7 @@ fun SongActionsMenu(
                         com.music.bitchord.playback.SoundStyle.LOFI -> stringResource(R.string.sound_style_lofi)
                         com.music.bitchord.playback.SoundStyle.EIGHT_D -> stringResource(R.string.sound_style_8d)
                         com.music.bitchord.playback.SoundStyle.CONCERT -> stringResource(R.string.sound_style_concert)
+                        com.music.bitchord.playback.SoundStyle.KARAOKE -> stringResource(R.string.sound_style_karaoke)
                     },
                     accent = palette.accent,
                 ) {

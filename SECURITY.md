@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Auva ships often, so only the latest release gets security fixes. If you're on an older build, update from the [Releases](https://github.com/zeen112/Auva/releases) page before reporting.
+Auva ships often, so only the latest release gets security fixes. If you're on an older build, update from the [Releases](https://github.com/zeen112/Auva-hybrid/releases) page before reporting.
 
 | Version | Supported |
 |---|---|

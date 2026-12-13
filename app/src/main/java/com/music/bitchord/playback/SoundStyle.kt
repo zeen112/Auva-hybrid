@@ -11,6 +11,7 @@ enum class SoundStyle {
     LOFI,
     EIGHT_D,
     CONCERT,
+    KARAOKE,
 }
 
 object SoundStyleState {
@@ -31,6 +32,7 @@ fun SoundStyle.params(): SoundStyleParams = when (this) {
     SoundStyle.LOFI -> SoundStyleParams(0.95f, 1.0f, SoundStyle.LOFI)
     SoundStyle.EIGHT_D -> SoundStyleParams(1f, 1f, SoundStyle.EIGHT_D)
     SoundStyle.CONCERT -> SoundStyleParams(1f, 1f, SoundStyle.CONCERT)
+    SoundStyle.KARAOKE -> SoundStyleParams(1f, 1f, SoundStyle.KARAOKE)
 }
 
 fun SoundStyle.playbackParameters(): PlaybackParameters = params().let { PlaybackParameters(it.speed, it.pitch) }

@@ -62,14 +62,14 @@ object AppUpdateChecker {
     private const val CACHE_SUBDIR = "updates"
 
     private const val RELEASES_URL =
-        "https://api.github.com/repos/zeen112/Auva/releases?per_page=10"
+        "https://api.github.com/repos/zeen112/Auva-hybrid/releases?per_page=10"
     private val RAW_BASE =
-        "https://raw.githubusercontent.com/zeen112/Auva/${BuildConfig.UPDATE_CHANNEL}"
+        "https://raw.githubusercontent.com/zeen112/Auva-hybrid/${BuildConfig.UPDATE_CHANNEL}"
     private val VERSION_FILE_URL = "$RAW_BASE/build.gradle.kts"
     /** A hand-published manifest: versionCode is authoritative when present. */
     private val VERSION_MANIFEST_URL = "$RAW_BASE/version.json"
     private const val ACTIONS_URL =
-        "https://github.com/zeen112/Auva/actions/workflows/android.yml"
+        "https://github.com/zeen112/Auva-hybrid/actions/workflows/android.yml"
 
     private val json = Json { ignoreUnknownKeys = true }
 

@@ -812,60 +812,24 @@ object BitChordIcons {
         }.build()
     }
 
-    /** Acoustic guitar glyph for the chord mode toggle: figure-8 body, sound hole, neck, headstock, strings. */
+    /** Acoustic guitar for the chord mode toggle, from Material Design Icons (`guitar-acoustic`, Apache 2.0). */
     val Guitar: ImageVector by lazy {
         ImageVector.Builder(
             name = "bc_guitar",
             defaultWidth = 24.dp, defaultHeight = 24.dp,
             viewportWidth = 24f, viewportHeight = 24f,
         ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = 1.7f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(9.6f, 20.6f)
-                curveTo(6.2f, 20.6f, 4.2f, 18.1f, 5.3f, 15.3f)
-                curveTo(6.1f, 13.4f, 7.9f, 12.6f, 7.9f, 11.2f)
-                curveTo(7.9f, 9.9f, 6.7f, 9.0f, 7.5f, 7.4f)
-                curveTo(8.5f, 5.4f, 11.6f, 5.5f, 12.3f, 7.7f)
-                curveTo(12.9f, 9.4f, 11.8f, 10.0f, 12.0f, 11.2f)
-                curveTo(12.2f, 12.7f, 14.1f, 13.4f, 14.6f, 15.4f)
-                curveTo(15.2f, 18.1f, 13.2f, 20.6f, 9.6f, 20.6f)
-                close()
-            }
-            path(fill = stroke) {
-                moveTo(8.6f, 14.8f)
-                arcToRelative(1.35f, 1.35f, 0f, true, true, 2.7f, 0f)
-                arcToRelative(1.35f, 1.35f, 0f, true, true, -2.7f, 0f)
-                close()
-            }
-            path(stroke = stroke, strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round) {
-                moveTo(11.7f, 8.4f); lineTo(18.3f, 2.9f)
-                moveTo(13.0f, 9.9f); lineTo(19.6f, 4.3f)
-            }
-            path(
-                stroke = stroke,
-                strokeLineWidth = 1.6f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(17.5f, 2.4f)
-                lineTo(20.5f, 5.4f)
-                moveTo(18.4f, 1.5f)
-                lineTo(21.4f, 4.5f)
-            }
-            path(stroke = stroke, strokeLineWidth = 1.3f, strokeLineCap = StrokeCap.Round) {
-                moveTo(18.1f, 3.7f); lineTo(16.9f, 4.9f)
-                moveTo(19.1f, 2.7f); lineTo(17.9f, 3.9f)
-                moveTo(20.0f, 4.8f); lineTo(21.2f, 3.6f)
-            }
-            path(stroke = stroke, strokeLineWidth = 0.9f, strokeLineCap = StrokeCap.Round) {
-                moveTo(11.9f, 11.0f); lineTo(17.6f, 5.2f)
-                moveTo(12.5f, 11.6f); lineTo(18.2f, 5.8f)
-                moveTo(13.1f, 12.2f); lineTo(18.8f, 6.4f)
-            }
+            addPath(
+                pathData = PathParser().parsePathString(
+                    "M19.59,3H22V5H20.41L16.17,9.24C15.8,8.68 15.32,8.2 14.76,7.83L19.59,3" +
+                        "M12,8A4,4 0 0,1 16,12C16,13.82 14.77,15.42 13,15.87V16A5,5 0 0,1 8,21" +
+                        "A5,5 0 0,1 3,16A5,5 0 0,1 8,11H8.13C8.58,9.24 10.17,8 12,8" +
+                        "M12,10.5A1.5,1.5 0 0,0 10.5,12A1.5,1.5 0 0,0 12,13.5" +
+                        "A1.5,1.5 0 0,0 13.5,12A1.5,1.5 0 0,0 12,10.5" +
+                        "M6.94,14.24L6.23,14.94L9.06,17.77L9.77,17.06L6.94,14.24Z",
+                ).toNodes(),
+                fill = stroke,
+            )
         }.build()
     }
     /**

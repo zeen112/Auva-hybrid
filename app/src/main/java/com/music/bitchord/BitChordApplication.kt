@@ -267,7 +267,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     chain.request().newBuilder()
                         .header(
                             "User-Agent",
-                            "Auva/${BuildConfig.VERSION_NAME} (Android; +https://github.com/zeen112/Auva)",
+                            "Auva/${BuildConfig.VERSION_NAME} (Android; +https://github.com/zeen112/Auva-hybrid)",
                         )
                         .build(),
                 )

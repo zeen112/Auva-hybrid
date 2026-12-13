@@ -120,6 +120,7 @@ private fun SoundStyle.titleRes(): Int = when (this) {
     SoundStyle.LOFI -> R.string.sound_style_lofi
     SoundStyle.EIGHT_D -> R.string.sound_style_8d
     SoundStyle.CONCERT -> R.string.sound_style_concert
+    SoundStyle.KARAOKE -> R.string.sound_style_karaoke
 }
 
 private fun SoundStyle.subtitleRes(): Int = when (this) {
@@ -130,6 +131,7 @@ private fun SoundStyle.subtitleRes(): Int = when (this) {
     SoundStyle.LOFI -> R.string.sound_style_lofi_sub
     SoundStyle.EIGHT_D -> R.string.sound_style_8d_sub
     SoundStyle.CONCERT -> R.string.sound_style_concert_sub
+    SoundStyle.KARAOKE -> R.string.sound_style_karaoke_sub
 }
 
 @Composable
