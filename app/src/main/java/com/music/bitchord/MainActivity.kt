@@ -270,6 +270,8 @@ import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.components.DownloadManagerPage
 import com.music.bitchord.ui.components.PlaylistPickerSheet
+import com.music.bitchord.ui.components.PlaylistShareDialog
+import com.music.bitchord.ui.components.PlaylistSharePreviewDialog
 import com.music.bitchord.ui.components.QueuePlaylistPicker
 import com.music.bitchord.ui.components.ReorderPlaylistPage
 import com.music.bitchord.ui.components.LongPressOrigin
@@ -379,6 +381,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.music.bitchord.ui.screens.localizedLabel
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.playlist.PlaylistShareCodec
+import com.music.bitchord.data.playlist.PlaylistShareLink
 import com.music.bitchord.data.toGroup
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -451,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
+        PlaylistShareLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         setContent {
@@ -559,6 +564,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
+        PlaylistShareLink.consume(intent)
         MusicLink.consume(intent)
     }
 
@@ -710,6 +716,8 @@ private fun BitChordApp(
     val driveAlerts = remember { DriveBackupAlerts() }
     /** An addon search row tapped while the quality setting skips its addon; see [AddonBlockedAlert]. */
     var blockedAddonSong by remember { mutableStateOf<com.music.bitchord.data.model.Song?>(null) }
+    var playlistSharePreview by remember { mutableStateOf<com.music.bitchord.data.playlist.PlaylistShare?>(null) }
+    var playlistShareOutgoing by remember { mutableStateOf<Pair<com.music.bitchord.data.playlist.PlaylistShare, String>?>(null) }
     /** An addon a download just went ahead without, and why; see [SourceRegistry.addonsLeftOutOfDownloads]. */
     var addonLeftOutOfDownload by remember {
         mutableStateOf<Pair<String, SourceRegistry.DownloadExclusion>?>(null)
@@ -1078,6 +1086,8 @@ private fun BitChordApp(
     )
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
+    val incomingPlaylistShare by PlaylistShareLink.pending.collectAsStateWithLifecycle()
+    val invalidPlaylistShare by PlaylistShareLink.invalid.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -2045,6 +2055,18 @@ private fun BitChordApp(
      * without spending the request is what lets the second run serve it.
      */
     val linkRequest by MusicLink.pending.collectAsStateWithLifecycle()
+
+    LaunchedEffect(incomingPlaylistShare) {
+        val share = incomingPlaylistShare ?: return@LaunchedEffect
+        playlistSharePreview = share
+        PlaylistShareLink.handled()
+    }
+
+    LaunchedEffect(invalidPlaylistShare) {
+        if (!invalidPlaylistShare) return@LaunchedEffect
+        Toast.makeText(context, "Tautan playlist rusak", Toast.LENGTH_SHORT).show()
+        PlaylistShareLink.handledInvalid()
+    }
 
     // ---- Album / playlist menu ----
 
@@ -5925,10 +5947,58 @@ private fun BitChordApp(
             )
         }
 
+        playlistShareOutgoing?.let { (share, link) ->
+            PlaylistShareDialog(
+                share = share,
+                link = link,
+                onDismiss = { playlistShareOutgoing = null },
+            )
+        }
+        playlistSharePreview?.let { share ->
+            PlaylistSharePreviewDialog(
+                share = share,
+                onPlay = {
+                    val songs = share.songs.map { PlaylistShareCodec.toSong(it) }
+                    if (songs.isNotEmpty()) {
+                        playFrom(songs, 0, QueueSource(share.name, PlaybackSourceType.PLAYLIST))
+                    } else {
+                        Toast.makeText(context, "Tautan playlist rusak", Toast.LENGTH_SHORT).show()
+                    }
+                    playlistSharePreview = null
+                },
+                onAddToQueue = {
+                    val songs = share.songs.map { PlaylistShareCodec.toSong(it) }
+                    if (songs.isNotEmpty()) {
+                        addSongsToQueue(songs)
+                    } else {
+                        Toast.makeText(context, "Tautan playlist rusak", Toast.LENGTH_SHORT).show()
+                    }
+                    playlistSharePreview = null
+                },
+                onDismiss = { playlistSharePreview = null },
+            )
+        }
+
         // ---- Album / playlist actions ----
         // Opened by holding a card on any tab, or from the release page's own
         // overflow. What a track's long-press menu is to one song, this is to
         // the whole release — the queue rows above all.
+        val showPlaylistShare: (BrowseTarget) -> Unit = { target ->
+            browseActions = null
+            withBrowseSongs(target) { songs ->
+                val share = PlaylistShareCodec.fromSongs(
+                    name = target.title,
+                    owner = target.subtitle,
+                    songs = songs,
+                )
+                val link = PlaylistShareCodec.encode(share)
+                if (link.length > 7000) {
+                    Toast.makeText(context, "Tautan terlalu besar untuk dibagikan", Toast.LENGTH_SHORT).show()
+                    return@withBrowseSongs
+                }
+                playlistShareOutgoing = share to link
+            }
+        }
         // One body for every frame alike — see songMenuBody.
         val browseMenuBody: @Composable (BrowseTarget) -> Unit = { target ->
             // Every row here closes the menu first: the tracks may still have to
@@ -6081,6 +6151,11 @@ private fun BitChordApp(
                             browseActions = null
                         }
                     },
+                onShareAuva = if (target.type == BrowseType.PLAYLIST) {
+                    { showPlaylistShare(target) }
+                } else {
+                    null
+                },
                 isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
                 onTogglePin = pinnableId?.let { id ->
                     {
