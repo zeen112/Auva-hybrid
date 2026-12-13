@@ -23,10 +23,50 @@ object ChordTimelineStore {
     private val _requested = MutableStateFlow<String?>(null)
     val requested: StateFlow<String?> = _requested.asStateFlow()
 
+    private var directory: java.io.File? = null
+
+    /** Where finished timelines are kept between launches, so a song is analysed once. */
+    fun install(dir: java.io.File) {
+        directory = dir.also { it.mkdirs() }
+    }
+
+    private fun fileFor(videoId: String): java.io.File? = directory?.let {
+        java.io.File(it, videoId.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".txt")
+    }
+
+    private fun loadCached(videoId: String): List<ChordSegment>? {
+        val file = fileFor(videoId)?.takeIf { it.isFile } ?: return null
+        return runCatching {
+            file.useLines { lines ->
+                lines.mapNotNull { line ->
+                    val parts = line.split('|')
+                    if (parts.size < 3) return@mapNotNull null
+                    val start = parts[0].toLongOrNull() ?: return@mapNotNull null
+                    val end = parts[1].toLongOrNull() ?: return@mapNotNull null
+                    val name = parts.drop(2).joinToString("|")
+                    if (name.isBlank()) null else ChordSegment(start, end, name)
+                }.toList()
+            }.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private fun save(videoId: String, segments: List<ChordSegment>) {
+        val file = fileFor(videoId) ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(segments.joinToString("\n") { "${it.startMs}|${it.endMs}|${it.name}" })
+        }
+    }
+
     fun request(videoId: String) {
         if (videoId.isBlank()) return
-        if (_requested.value == videoId) {
-            _requested.value = null
+        if (_byTrack.value.containsKey(videoId)) return
+        if (videoId in _analyzing.value) return
+        if (_requested.value == videoId) return
+        val cached = loadCached(videoId)
+        if (cached != null) {
+            _byTrack.update { it + (videoId to cached) }
+            return
         }
         _requested.value = videoId
     }
@@ -34,6 +74,7 @@ object ChordTimelineStore {
     fun set(videoId: String, segments: List<ChordSegment>) {
         if (videoId.isBlank()) return
         _byTrack.update { it + (videoId to segments) }
+        save(videoId, segments)
     }
 
     fun markAnalyzing(videoId: String, value: Boolean) {
@@ -41,6 +82,7 @@ object ChordTimelineStore {
         _analyzing.update { set ->
             if (value) set + videoId else set - videoId
         }
+        if (!value && _requested.value == videoId) _requested.value = null
     }
 
     fun clear() {

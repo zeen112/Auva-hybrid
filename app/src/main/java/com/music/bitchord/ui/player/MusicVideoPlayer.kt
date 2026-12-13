@@ -112,6 +112,9 @@ object MusicVideoEngine {
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
     private var seekStartedAt = 0L
+    private var bufferingSince = 0L
+    private var bufferingRetries = 0
+    private var endedRetried = false
 
     /** How far ahead of the audio a seek is aimed: what the last one took to land. */
     private var seekLeadMs = 250L
@@ -398,8 +401,14 @@ object MusicVideoEngine {
     }
 
     private fun load(videoId: String) {
+        val sameVideo = loadedId == videoId
         unload()
         loadedId = videoId
+        if (!sameVideo) {
+            bufferingSince = 0L
+            bufferingRetries = 0
+            endedRetried = false
+        }
         val cap = capFor(videoId)
         loadedCap = cap
         loadJob = scope.launch {
@@ -489,7 +498,30 @@ object MusicVideoEngine {
     private fun sync() {
         val audio = controller ?: return
         val exo = player ?: return
-        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
+        if (loadedId == null || exo.playbackState == Player.STATE_IDLE) return
+        if (exo.playbackState == Player.STATE_ENDED) {
+            // The seek aimed past the end of the picture: start it again once.
+            if (_shownVideoId.value != loadedId && !endedRetried) {
+                endedRetried = true
+                exo.seekTo(0)
+                exo.playWhenReady = audio.isPlaying
+            }
+            return
+        }
+        if (exo.playbackState == Player.STATE_BUFFERING) {
+            val now = System.currentTimeMillis()
+            if (bufferingSince == 0L) {
+                bufferingSince = now
+            } else if (bufferingRetries < 2 && now - bufferingSince > 12_000L) {
+                bufferingRetries++
+                bufferingSince = now
+                val id = loadedId ?: return
+                streams.remove(id)
+                load(id)
+            }
+            return
+        }
+        bufferingSince = 0L
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()

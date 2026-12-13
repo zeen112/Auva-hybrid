@@ -516,7 +516,7 @@ private fun SupportDialog(
                 color = Color.White.copy(alpha = 0.6f),
             )
             Text(
-                text = "who's ky?",
+                text = "Zaky",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -603,7 +603,7 @@ private fun supportCardBitmap(context: Context, width: Int = 1080, height: Int =
     val label = paint(AColor.rgb(160, 160, 168), 34f).apply { textAlign = Paint.Align.CENTER }
     val name = paint(cream, 52f, bold = true).apply { textAlign = Paint.Align.CENTER }
     canvas.drawText("Nama merchant", width / 2f, qr.bottom + 90f, label)
-    canvas.drawText("who's ky?", width / 2f, qr.bottom + 156f, name)
+    canvas.drawText("Zaky", width / 2f, qr.bottom + 156f, name)
 
     val note = paint(AColor.rgb(200, 198, 194), 36f).apply { textAlign = Paint.Align.CENTER }
     canvas.drawText("Pindai dengan e-wallet atau m-banking.", width / 2f, qr.bottom + 236f, note)

@@ -141,6 +141,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -1382,6 +1383,9 @@ fun NowPlayingScreen(
         else -> null
     }
     LaunchedEffect(song.videoId) { chordsShown = false }
+    LaunchedEffect(lyricsOpen, song.videoId) {
+        if (lyricsOpen) ChordTimelineStore.request(song.videoId)
+    }
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -2702,6 +2706,12 @@ fun NowPlayingScreen(
                                             }
                                             .background(Color.Black),
                                     ) {
+                                        AsyncImage(
+                                            model = artRequest,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
                                         if (!videoRendered && !videoStalled) VideoLoadingBackdrop(Modifier.fillMaxSize())
                                         MusicVideoSurface(
                                             videoId = song.videoId,
@@ -4449,6 +4459,14 @@ fun NowPlayingScreen(
                                             translationX = swipeSettle.value * (1f - p())
                                         },
                                 ) {
+                                    AsyncImage(
+                                        model = artRequest,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    )
                                     // Black with a spinner under the picture until
                                     // its first frame lands.
                                     if (!videoRendered && !videoStalled) {
