@@ -352,10 +352,10 @@ private fun IslandPreview() {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PreviewControlIcon(onClick = { controller?.seekToPreviousMediaItem() }) {
+                PreviewControlIcon(onClick = {}) {
                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = textColor.copy(alpha = 0.9f))
                 }
-                PreviewControlIcon(onClick = { if (player.isPlaying) controller?.pause() else controller?.play() }) {
+                PreviewControlIcon(onClick = {}) {
                     Icon(
                         if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (player.isPlaying) "Jeda" else "Putar",
@@ -363,7 +363,7 @@ private fun IslandPreview() {
                         modifier = Modifier.size(32.dp),
                     )
                 }
-                PreviewControlIcon(onClick = { controller?.seekToNextMediaItem() }) {
+                PreviewControlIcon(onClick = {}) {
                     Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = textColor.copy(alpha = 0.9f))
                 }
                 Box(
