@@ -3553,7 +3553,7 @@ private fun BitChordApp(
                 lyrics = lyrics,
                 onPlaySong = { id ->
                     scope.launch {
-                        val song = YtMusicRepository.song(id).getOrNull()
+                        val song = YtMusicRepository.trackLinks(id).getOrNull()
                         if (song != null) {
                             playRadio(song, QueueSource("Perkakas musisi", PlaybackSourceType.SEARCH))
                         }
