@@ -1,0 +1,37 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "party_rooms": {
+      "$roomCode": {
+        ".read": "auth != null",
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid",
+            ".validate": "newData.hasChildren(['id','name','online']) && newData.child('id').val() == auth.uid"
+          }
+        },
+        "playback": {
+          ".write": "auth != null",
+          ".validate": "newData.hasChildren(['videoId','updatedBy']) && newData.child('updatedBy').val() == auth.uid"
+        },
+        "chat": {
+          "$messageId": {
+            ".write": "auth != null && (!data.exists() || data.child('senderId').val() == auth.uid) && newData.child('senderId').val() == auth.uid",
+            ".validate": "newData.hasChildren(['id','senderId','text','sentAtMs']) && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 500"
+          }
+        },
+        "requests": {
+          "$requestId": {
+            ".write": "auth != null",
+            ".validate": "newData.hasChildren(['id','videoId','requestedBy'])"
+          }
+        },
+        "blindTest": {
+          ".write": "auth != null",
+          ".validate": "newData.hasChildren(['active','updatedBy']) && newData.child('updatedBy').val() == auth.uid"
+        }
+      }
+    }
+  }
+}

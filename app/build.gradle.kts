@@ -43,6 +43,9 @@ val listenTogetherServer: String = (
         ?: "https://auva-listen-together.auva-music.workers.dev"
     ).trim().trimEnd('/')
 
+val supabaseUrl: String = (localProps.getProperty("SUPABASE_URL") ?: "").trim().trimEnd('/')
+val supabaseAnonKey: String = (localProps.getProperty("SUPABASE_ANON_KEY") ?: "").trim()
+
 /*
  * The service that checks this app's hardware key attestation and issues addon
  * tokens. See AddonAuth. Overridable for a staging deployment. A fork that
@@ -91,6 +94,16 @@ android {
             "String",
             "ADDON_AUTH_URL",
             "\"${addonAuthServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            "\"${supabaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_ANON_KEY",
+            "\"${supabaseAnonKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See
@@ -478,6 +491,10 @@ dependencies {
     // See com.music.bitchord.wear.WearBridge. Rides on the Play services base
     // the Cast framework already brings, so it adds very little.
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.12.0"))
+    implementation("com.google.firebase:firebase-database-ktx")
+    implementation("com.google.firebase:firebase-auth-ktx")
 
     // ---- Google Drive backup: the device's own Google sign-in ----
     // See com.music.bitchord.data.backup.DriveAuth. Only the authorization
