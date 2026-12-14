@@ -1,6 +1,6 @@
 /*
  * Adapted from LePlay (https://github.com/leplaydotapp/leplay), GPL-3.0.
- * Reimplemented for Auva: uses existing Innertube/ExoPlayer stack and Auva UI.
+ * Reimplemented for Auva: regular YouTube feed/search/watch UI, separate from music playback.
  */
 package com.music.bitchord.ui.video
 
@@ -8,6 +8,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.util.Rational
@@ -16,6 +17,7 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +33,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
@@ -43,9 +46,12 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,24 +94,35 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.Http
-import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.innertube.InnerTubeXResolver
-import com.music.bitchord.data.model.SearchFilter
-import com.music.bitchord.data.model.SearchResult
-import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.youtube.RegularYouTubeFeed
+import com.music.bitchord.data.youtube.YtComment
+import com.music.bitchord.data.youtube.YtVideo
+import com.music.bitchord.data.youtube.YtWatchDetails
 import com.music.bitchord.playback.ChunkedDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class VideoItemUi(
+private data class VideoItemUi(
     val videoId: String,
     val title: String,
     val channel: String,
     val thumbnailUrl: String?,
     val durationText: String?,
-    val isVideo: Boolean = true,
+    val viewsText: String? = null,
+    val publishedText: String? = null,
+)
+
+private fun YtVideo.toUi() = VideoItemUi(
+    videoId = id,
+    title = title,
+    channel = channel,
+    thumbnailUrl = thumbnail,
+    durationText = durationText,
+    viewsText = viewsText,
+    publishedText = publishedText,
 )
 
 @Composable
@@ -130,28 +147,28 @@ fun VideoTabScreen(
     var selected by remember { mutableStateOf<VideoItemUi?>(null) }
     var recommendations by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
     var recLoading by remember { mutableStateOf(false) }
+    var selectedCategory by rememberSaveable { mutableStateOf("Semua") }
+    val categories = listOf("Semua", "Musik", "Game", "Berita", "Live", "Podcast", "Olahraga")
 
-    LaunchedEffect(Unit) {
-        if (feed.isNotEmpty()) return@LaunchedEffect
-        feedLoading = true
-        val home = YtMusicRepository.home().getOrNull()
-        feed = home?.shelves.orEmpty()
-            .flatMap { shelf -> shelf.items }
-            .filter { !it.videoId.isNullOrBlank() && it.isVideo }
-            .distinctBy { it.videoId }
-            .take(30)
-            .map { VideoItemUi(it.videoId!!, it.title, it.subtitle, it.thumbnailUrl, null, true) }
-        feedLoading = false
+    fun loadHome(category: String = selectedCategory) {
+        scope.launch {
+            feedLoading = true
+            error = null
+            val q = when (category) {
+                "Semua" -> null
+                "Live" -> "live"
+                else -> category.lowercase()
+            }
+            val page = runCatching {
+                if (q == null) RegularYouTubeFeed.home() else RegularYouTubeFeed.search(q)
+            }.getOrNull()
+            feed = page?.videos.orEmpty().map { it.toUi() }
+            feedLoading = false
+            if (feed.isEmpty() && page == null) error = "Gagal memuat beranda video."
+        }
     }
 
-    fun Song.toVideoItemUi(): VideoItemUi = VideoItemUi(
-        videoId = videoId,
-        title = title,
-        channel = artist,
-        thumbnailUrl = thumbnailUrl,
-        durationText = durationText,
-        isVideo = isVideo,
-    )
+    LaunchedEffect(Unit) { if (feed.isEmpty()) loadHome("Semua") }
 
     fun runSearch() {
         val q = query.trim()
@@ -159,42 +176,23 @@ fun VideoTabScreen(
         scope.launch {
             loading = true
             error = null
-            val res = YtMusicRepository.searchPage(q, SearchFilter.VIDEOS)
+            val res = runCatching { RegularYouTubeFeed.search(q) }
             loading = false
             res.onSuccess { page ->
-                results = page.rows.mapNotNull { row ->
-                    when (row) {
-                        is SearchResult.Track -> row.song.toVideoItemUi()
-                        is SearchResult.TopTrack -> row.song.toVideoItemUi()
-                        is SearchResult.Browse -> null
-                    }
-                }.distinctBy { it.videoId }
+                results = page.videos.map { it.toUi() }
                 if (results.isEmpty()) error = "Tidak ada hasil video."
-            }.onFailure {
-                error = it.message ?: "Gagal mencari video."
-            }
+            }.onFailure { error = it.message ?: "Gagal mencari video." }
         }
     }
 
     fun openVideo(item: VideoItemUi) {
         selected = item
-        historyStore.add(
-            VideoHistoryItem(
-                videoId = item.videoId,
-                title = item.title,
-                channel = item.channel,
-                thumbnailUrl = item.thumbnailUrl,
-                durationText = item.durationText,
-            )
-        )
+        historyStore.add(VideoHistoryItem(item.videoId, item.title, item.channel, item.thumbnailUrl, item.durationText))
         history = historyStore.read()
         scope.launch {
             recLoading = true
-            val rec = YtMusicRepository.radio(item.videoId, preferVideo = true).getOrNull().orEmpty()
-            recommendations = rec
-                .filter { it.videoId != item.videoId }
-                .take(20)
-                .map { it.toVideoItemUi() }
+            val rec = runCatching { RegularYouTubeFeed.watchNext(item.videoId).second }.getOrDefault(emptyList())
+            recommendations = rec.filter { it.id != item.videoId }.map { it.toUi() }
             recLoading = false
         }
     }
@@ -220,98 +218,64 @@ fun VideoTabScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                text = "Video",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Text("YouTube", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text("Video", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    label = { Text("Cari video YouTube") },
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    label = { Text("Cari video YouTube biasa") },
                 )
                 Spacer(Modifier.width(8.dp))
-                IconButton(onClick = { runSearch() }, enabled = !loading) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Cari")
-                }
+                IconButton(onClick = { runSearch() }, enabled = !loading) { Icon(Icons.Rounded.Search, contentDescription = "Cari") }
             }
         }
-        if (loading) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                }
-            }
-        }
-        if (error != null) {
-            item {
-                Text(
-                    text = error ?: "",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        }
-        if (results.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Hasil",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            items(results, key = { "r:${it.videoId}" }) { item ->
-                VideoResultRow(item = item, onClick = { openVideo(item) })
-            }
-        } else {
-            if (feedLoading) {
-                item {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    }
-                }
-            } else if (feed.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Beranda video",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                categories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = {
+                            selectedCategory = cat
+                            if (query.isBlank()) loadHome(cat) else { query = cat.takeIf { it != "Semua" }.orEmpty(); runSearch() }
+                        },
+                        label = { Text(cat) },
                     )
                 }
-                items(feed, key = { "f:${it.videoId}" }) { item ->
-                    VideoResultRow(item = item, onClick = { openVideo(item) })
-                }
             }
         }
-        if (history.isNotEmpty()) {
+        if (loading || feedLoading) {
+            item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(modifier = Modifier.size(28.dp)) } }
+        }
+        if (error != null) {
+            item { Text(error ?: "", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+        }
+        val list = if (results.isNotEmpty()) results else feed
+        val title = if (results.isNotEmpty()) "Hasil pencarian" else "Beranda video"
+        if (list.isNotEmpty()) {
+            item { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            items(list, key = { "v:${it.videoId}" }) { item -> VideoCard(item = item, onClick = { openVideo(item) }) }
+        }
+        if (history.isNotEmpty() && results.isEmpty()) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Riwayat tontonan", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        historyStore.clear()
-                        history = emptyList()
-                    }) { Text("Hapus") }
+                    TextButton(onClick = { historyStore.clear(); history = emptyList() }) { Text("Hapus") }
                 }
             }
-            items(history, key = { "h:${it.videoId}" }) { h ->
-                VideoResultRow(
-                    item = VideoItemUi(h.videoId, h.title, h.channel, h.thumbnailUrl, h.durationText),
-                    onClick = { openVideo(VideoItemUi(h.videoId, h.title, h.channel, h.thumbnailUrl, h.durationText)) },
-                )
+            items(history.take(10), key = { "h:${it.videoId}" }) { h ->
+                val ui = VideoItemUi(h.videoId, h.title, h.channel, h.thumbnailUrl, h.durationText)
+                VideoCard(item = ui, onClick = { openVideo(ui) }, compact = true)
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -319,37 +283,23 @@ fun VideoTabScreen(
 }
 
 @Composable
-private fun VideoResultRow(item: VideoItemUi, onClick: () -> Unit) {
+private fun VideoCard(item: VideoItemUi, onClick: () -> Unit, compact: Boolean = false) {
+    val thumbWidth = if (compact) 140.dp else 180.dp
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Box(
-            modifier = Modifier
-                .width(140.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.width(thumbWidth).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            AsyncImage(
-                model = item.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            AsyncImage(model = item.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (!item.durationText.isNullOrBlank()) {
                 Text(
                     text = item.durationText,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
         }
@@ -357,13 +307,9 @@ private fun VideoResultRow(item: VideoItemUi, onClick: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
-            Text(
-                item.channel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(item.channel, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val meta = listOfNotNull(item.viewsText, item.publishedText).joinToString(" • ")
+            if (meta.isNotBlank()) Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -398,25 +344,21 @@ private fun VideoPlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var wasMainPlaying by remember(item.videoId) { mutableStateOf(false) }
+    var details by remember(item.videoId) { mutableStateOf<YtWatchDetails?>(null) }
+    var comments by remember(item.videoId) { mutableStateOf<List<YtComment>>(emptyList()) }
+    var commentsLoading by remember(item.videoId) { mutableStateOf(false) }
+    var showDescription by remember(item.videoId) { mutableStateOf(false) }
 
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-        }
+        ExoPlayer.Builder(context).build().apply { playWhenReady = true }
     }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(value: Boolean) {
-                isPlaying = value
-            }
-
+            override fun onIsPlayingChanged(value: Boolean) { isPlaying = value }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    durationMs = player.duration.coerceAtLeast(0L)
-                }
+                if (playbackState == Player.STATE_READY) durationMs = player.duration.coerceAtLeast(0L)
             }
-
             override fun onPlayerError(playbackException: PlaybackException) {
                 error = playbackException.message ?: "Gagal memutar video."
             }
@@ -437,19 +379,14 @@ private fun VideoPlayerScreen(
         }
     }
 
-    fun buildMergedSource(
-        video: InnerTubeXResolver.VideoStream,
-        audioStream: InnerTubeXResolver.Extracted?,
-    ): MergingMediaSource {
+    fun buildMergedSource(video: InnerTubeXResolver.VideoStream, audioStream: InnerTubeXResolver.Extracted?): MergingMediaSource {
         val videoUpstream = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(video.headers)
         val videoFactory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(videoUpstream, 1024L * 1024L))
         val videoSource = videoFactory.createMediaSource(MediaItem.Builder().setUri(video.url).setMimeType(video.mimeType).build())
         if (audioStream == null) return MergingMediaSource(videoSource)
         val audioUpstream = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(audioStream.headers)
         val audioFactory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(audioUpstream, 1024L * 1024L))
-        val audioSource = audioFactory.createMediaSource(
-            MediaItem.Builder().setUri(audioStream.url).setMimeType(audioStream.mimeType).build()
-        )
+        val audioSource = audioFactory.createMediaSource(MediaItem.Builder().setUri(audioStream.url).setMimeType(audioStream.mimeType).build())
         return MergingMediaSource(videoSource, audioSource)
     }
 
@@ -466,14 +403,8 @@ private fun VideoPlayerScreen(
             }
             loading = false
             result.onSuccess { (v, a) ->
-                if (v == null) {
-                    error = "Video tidak tersedia untuk diputar."
-                    return@onSuccess
-                }
-                stream = v
-                audio = a
-                heights = v.heights
-                selectedHeight = v.height
+                if (v == null) { error = "Video tidak tersedia untuk diputar."; return@onSuccess }
+                stream = v; audio = a; heights = v.heights; selectedHeight = v.height
                 val pos = player.currentPosition
                 val playNow = player.playWhenReady
                 player.setMediaSource(buildMergedSource(v, a))
@@ -481,9 +412,7 @@ private fun VideoPlayerScreen(
                 player.seekTo(pos.coerceAtLeast(0L))
                 player.playWhenReady = playNow
                 player.setPlaybackSpeed(speed)
-            }.onFailure {
-                error = it.message ?: "Gagal memuat video."
-            }
+            }.onFailure { error = it.message ?: "Gagal memuat video." }
         }
     }
 
@@ -491,14 +420,20 @@ private fun VideoPlayerScreen(
         wasMainPlaying = onMainMusicIsPlaying()
         if (wasMainPlaying) onPauseMainMusic()
         load(null)
+        // Load watch details/comments in background (regular YouTube, not music)
+        launch {
+            runCatching { RegularYouTubeFeed.watchNext(item.videoId) }.onSuccess { (d, _) -> details = d }
+        }
+        launch {
+            commentsLoading = true
+            runCatching { RegularYouTubeFeed.comments(item.videoId) }.onSuccess { comments = it.comments }
+            commentsLoading = false
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            val act = activity
-            if (act != null) {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             if (wasMainPlaying) onResumeMainMusic()
         }
     }
@@ -507,19 +442,24 @@ private fun VideoPlayerScreen(
         if (isFullscreen) {
             isFullscreen = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            onBack()
-        }
+        } else onBack()
     }
 
     fun enterPip() {
         val act = activity ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ratio = stream?.let { Rational(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) } ?: Rational(16, 9)
-            runCatching {
-                act.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build())
-            }
+            runCatching { act.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
         }
+    }
+
+    fun shareVideo() {
+        val url = "https://www.youtube.com/watch?v=${item.videoId}"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "${item.title}\n$url")
+        }
+        context.startActivity(Intent.createChooser(intent, "Bagikan video"))
     }
 
     Scaffold(
@@ -527,171 +467,155 @@ private fun VideoPlayerScreen(
             if (!isFullscreen) {
                 TopAppBar(
                     title = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali") }
-                    },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali") } },
                     actions = {
-                        IconButton(onClick = { enterPip() }) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "PiP")
-                        }
+                        IconButton(onClick = { shareVideo() }) { Icon(Icons.Rounded.Share, contentDescription = "Bagikan") }
+                        IconButton(onClick = { enterPip() }) { Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "PiP") }
                     }
                 )
             }
         }
     ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .background(Color.Black.takeIf { isFullscreen } ?: MaterialTheme.colorScheme.background)
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(inner).background(if (isFullscreen) Color.Black else MaterialTheme.colorScheme.background)) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (isFullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
-                    .background(Color.Black)
-                    .clickable { showControls = !showControls },
+                modifier = Modifier.fillMaxWidth().then(if (isFullscreen) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
+                    .background(Color.Black).clickable { showControls = !showControls },
             ) {
                 AndroidView(
-                    factory = { ctx ->
-                        TextureView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                            player.setVideoTextureView(this)
-                        }
-                    },
+                    factory = { ctx -> TextureView(ctx).apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); player.setVideoTextureView(this) } },
                     modifier = Modifier.fillMaxSize(),
                     update = { view -> player.setVideoTextureView(view) },
                 )
-
-                if (loading) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
-                }
+                if (loading) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
                 if (error != null) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                    Column(modifier = Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error ?: "Error", color = Color.White)
                         Spacer(Modifier.height(8.dp))
                         TextButton(onClick = { load(selectedHeight.takeIf { it > 0 }) }) { Text("Coba lagi") }
                     }
                 }
-
                 if (showControls && !loading) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             isFullscreen = !isFullscreen
-                            activity?.requestedOrientation = if (isFullscreen) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            }
+                            activity?.requestedOrientation = if (isFullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                         }) {
-                            Icon(
-                                if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = "Fullscreen",
-                                tint = Color.White,
-                            )
+                            Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
                         }
                     }
                 }
             }
 
             if (!isFullscreen) {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(item.channel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    item {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            val meta = listOfNotNull(details?.viewsText ?: item.viewsText, details?.publishedText ?: item.publishedText).joinToString(" • ")
+                            if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                                    val avatar = details?.channelAvatar
+                                    if (avatar != null) AsyncImage(model = avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    else Text(item.channel.take(1).uppercase(), fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(details?.channel?.ifBlank { item.channel } ?: item.channel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    details?.subscribersText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                }
+                                AssistChip(onClick = { /* subscribe requires YT account action; kept as visual entry */ }, label = { Text("Subscribe") })
+                            }
 
-                    Spacer(Modifier.height(8.dp))
-                    Slider(
-                        value = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
-                        onValueChange = { frac ->
-                            val target = (frac * durationMs).toLong()
-                            player.seekTo(target)
-                            positionMs = target
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall)
-                        Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall)
-                    }
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AssistChip(onClick = {}, label = { Text(details?.likeText?.let { "👍 $it" } ?: "Suka") }, leadingIcon = { Icon(Icons.Rounded.ThumbUp, null, Modifier.size(16.dp)) })
+                                AssistChip(onClick = { shareVideo() }, label = { Text("Bagikan") }, leadingIcon = { Icon(Icons.Rounded.Share, null, Modifier.size(16.dp)) })
+                                AssistChip(onClick = { showDescription = !showDescription }, label = { Text(if (showDescription) "Tutup desk." else "Deskripsi") })
+                            }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            if (player.isPlaying) player.pause() else player.play()
-                        }) {
-                            Icon(
-                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
+                            Spacer(Modifier.height(8.dp))
+                            Slider(
+                                value = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
+                                onValueChange = { frac -> val target = (frac * durationMs).toLong(); player.seekTo(target); positionMs = target },
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                        Text(if (isPlaying) "Pause" else "Play", style = MaterialTheme.typography.labelMedium)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Kecepatan", style = MaterialTheme.typography.labelMedium)
-                        Spacer(Modifier.width(8.dp))
-                        listOf(1f, 1.25f, 1.5f, 2f).forEach { s ->
-                            AssistChip(
-                                onClick = {
-                                    speed = s
-                                    player.setPlaybackSpeed(s)
-                                },
-                                label = { Text("${s}x") },
-                                modifier = Modifier.padding(end = 6.dp),
-                            )
-                        }
-                    }
-
-                    if (heights.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Kualitas", style = MaterialTheme.typography.labelMedium)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            heights.take(5).forEach { h ->
-                                AssistChip(
-                                    onClick = {
-                                        if (h != selectedHeight) {
-                                            selectedHeight = h
-                                            load(h)
-                                        }
-                                    },
-                                    label = { Text("${h}p") },
-                                )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall)
+                                Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                                    Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (isPlaying) "Pause" else "Play")
+                                }
+                                Text(if (isPlaying) "Pause" else "Play", style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Kecepatan", style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.width(8.dp))
+                                listOf(1f, 1.25f, 1.5f, 2f).forEach { s ->
+                                    AssistChip(onClick = { speed = s; player.setPlaybackSpeed(s) }, label = { Text("${s}x") }, modifier = Modifier.padding(end = 6.dp))
+                                }
+                            }
+                            if (heights.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Kualitas", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    heights.take(5).forEach { h ->
+                                        AssistChip(onClick = { if (h != selectedHeight) { selectedHeight = h; load(h) } }, label = { Text("${h}p") })
+                                    }
+                                }
+                            }
+                            if (showDescription) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(details?.description?.takeIf { it.isNotBlank() } ?: "Deskripsi tidak tersedia.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
-                }
 
-                Text(
-                    text = "Rekomendasi",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                if (recLoading) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    item { Text("Komentar", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                    if (commentsLoading) {
+                        item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(modifier = Modifier.size(20.dp)) } }
+                    } else if (comments.isEmpty()) {
+                        item { Text("Komentar tidak tersedia / belum dimuat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                    } else {
+                        items(comments.take(20), key = { "c:${it.author}:${it.text.take(30)}" }) { c -> CommentRow(c) }
                     }
-                }
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(recommendations, key = { "rec:${it.videoId}" }) { rec ->
-                        VideoResultRow(item = rec, onClick = { onPlayRecommendation(rec) })
+
+                    item { Text("Video terkait", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                    if (recLoading) {
+                        item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(modifier = Modifier.size(24.dp)) } }
                     }
+                    items(recommendations, key = { "rec:${it.videoId}" }) { rec -> VideoCard(item = rec, onClick = { onPlayRecommendation(rec) }) }
                     item { Spacer(Modifier.height(20.dp)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CommentRow(c: YtComment) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            val a = c.authorAvatar
+            if (a != null) AsyncImage(model = a, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Text(c.author.take(1).uppercase(), style = MaterialTheme.typography.labelSmall)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.author, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                c.published?.let { Spacer(Modifier.width(6.dp)); Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            Text(c.text, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            c.likes?.let { Text("👍 $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
