@@ -505,11 +505,17 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .settingsBackdrop()
             .verticalScroll(scrollState)
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
         if (section == null) {
+            SettingsProfileHeader(
+                signedIn = signedIn,
+                account = account,
+                onClick = onAccountScrobbling,
+            )
             SearchField(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
@@ -3045,6 +3051,83 @@ private inline fun SearchableSettingsGroup(
  * the main page's "Settings", and every page opened from it.
  */
 @Composable
+private fun SettingsProfileHeader(
+    signedIn: Boolean,
+    account: com.music.bitchord.data.model.Account?,
+    onClick: () -> Unit,
+) {
+    val avatar = account?.thumbnailUrl?.takeIf { signedIn }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET, vertical = 8.dp)
+            .clip(GroupShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), GroupShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (avatar != null) {
+                AsyncImage(
+                    model = avatar,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(52.dp).clip(CircleShape),
+                )
+            } else {
+                Icon(
+                    SfIcons.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = account?.name?.takeIf { signedIn && it.isNotBlank() } ?: "Tamu",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = account?.email?.takeIf { signedIn && it.isNotBlank() } ?: "Belum masuk",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            SfIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun Modifier.settingsBackdrop(): Modifier = background(
+    Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+            MaterialTheme.colorScheme.background,
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f),
+        ),
+    ),
+)
+
+@Composable
 internal fun SettingsPageTitle(text: String) {
     Text(
         text = text,
@@ -3637,6 +3720,7 @@ fun SettingsChoicePage(
     Column(
         modifier
             .fillMaxWidth()
+            .settingsBackdrop()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding),
     ) {

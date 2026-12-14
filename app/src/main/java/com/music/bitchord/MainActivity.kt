@@ -203,8 +203,6 @@ import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
-import com.music.bitchord.ui.screens.VIDEO_LIBRARY_BROWSE_ID
-import com.music.bitchord.ui.video.VideoTabScreen
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.MemoryCardsScreen
 import com.music.bitchord.ui.screens.PartyServerEditor
@@ -2245,10 +2243,6 @@ private fun BitChordApp(
                 navigator.push(AppRoute.Spotify)
                 return@let
             }
-            if (id == VIDEO_LIBRARY_BROWSE_ID) {
-                navigator.push(AppRoute.VideoLibrary)
-                return@let
-            }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
             }
@@ -3572,13 +3566,6 @@ private fun BitChordApp(
                     }
                 },
             )
-        } else if (pageRoute == AppRoute.VideoLibrary) {
-            VideoTabScreen(
-                contentPadding = listPadding,
-                onPauseMainMusic = { controller?.pause() },
-                onResumeMainMusic = { controller?.play() },
-                onMainMusicIsPlaying = { player.isPlaying },
-            )
         } else if (pageRoute == AppRoute.Streak) {
             StreakScreen(
                 streak = listeningStreak,
@@ -4617,7 +4604,6 @@ private fun BitChordApp(
                         AppRoute.PosterLagu -> "Poster lagu"
                         AppRoute.Handoff -> "Pindahkan pemutaran"
                         AppRoute.MusicianTools -> "Perkakas musisi"
-                        AppRoute.VideoLibrary -> "Video"
                         AppRoute.About -> "Tentang Auva"
                         AppRoute.Suasana -> stringResource(R.string.suasana)
                         AppRoute.MemoryCards -> stringResource(R.string.memory_cards)
