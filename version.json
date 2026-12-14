@@ -1,9 +1,9 @@
 {
-  "versionName": "1.19.0",
-  "versionCode": 1797250300,
-  "releaseUrl": "https://github.com/zeen112/Auva-hybrid/releases/tag/v1.19.0",
-  "apkUrl": "https://github.com/zeen112/Auva-hybrid/releases/download/v1.19.0/Auva-1.19.0_arm64-v8a.apk",
-  "apkSha256": "d5c62158e3ef7f7250b57626e851db96859a0ffa06148fb3d30be7d020c266a1",
-  "apkSize": 58668318,
-  "notes": "Tab Video di Perpustakaan bergaya YouTube dengan feed video reguler."
+  "versionName": "1.20.0",
+  "versionCode": 1797255170,
+  "releaseUrl": "https://github.com/zeen112/Auva-hybrid/releases/tag/v1.20.0",
+  "apkUrl": "https://github.com/zeen112/Auva-hybrid/releases/download/v1.20.0/Auva-1.20.0_arm64-v8a.apk",
+  "apkSha256": "925d5e57624c2d46790b155327ad938cdb55e9f573269890798eff5fa256b024",
+  "apkSize": 58675068,
+  "notes": "Tab Video anonim dengan trending dan kategori non-musik, filter video musik lebih ketat."
 }
