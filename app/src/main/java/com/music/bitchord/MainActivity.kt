@@ -3498,7 +3498,13 @@ private fun BitChordApp(
                             // Not a system Toast: its icon is the application's
                             // built-in one and can't follow the launcher icon
                             // the user picked. This pill is drawn by the app.
-                            aboutNotice = "Auva sudah versi terbaru"
+                            aboutNotice = when {
+                                AppUpdateChecker.lastError.value != null ->
+                                    "Gagal memeriksa update: ${AppUpdateChecker.lastError.value}"
+                                AppUpdateChecker.latestTag.value != null ->
+                                    "Terpasang ${BuildConfig.VERSION_NAME} · terbaru ${AppUpdateChecker.latestTag.value}"
+                                else -> "Auva sudah versi terbaru"
+                            }
                         }
                     }
                 },

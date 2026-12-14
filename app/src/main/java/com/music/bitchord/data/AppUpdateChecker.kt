@@ -76,6 +76,10 @@ object AppUpdateChecker {
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
 
+    val latestTag = MutableStateFlow<String?>(null)
+
+    val lastError = MutableStateFlow<String?>(null)
+
     /** Where this update's APK download currently stands, for the dialog's progress row. */
     sealed interface DownloadState {
         data object Idle : DownloadState
@@ -121,18 +125,23 @@ object AppUpdateChecker {
     }
 
     suspend fun check() = withContext(Dispatchers.IO) {
+        _available.value = null
+        latestTag.value = null
+        lastError.value = null
         runCatching {
             // Releases are the only place an APK is publicly downloadable, so
             // they are read first. `latest` answers 404 while the repo has no
             // release at all, which the old code treated as "up to date" by
             // silence; now an absent release falls through to the version
             // file instead of pretending there is nothing newer.
-            val releases = fetchJson(RELEASES_URL)?.let { element ->
+            val releasesElement = fetchJson(RELEASES_URL)
+            if (releasesElement == null) lastError.value = "Tidak bisa membaca daftar rilis GitHub"
+            val releases = releasesElement?.let { element ->
                 (element as? kotlinx.serialization.json.JsonArray)
                     ?.mapNotNull { it as? JsonObject }
                     .orEmpty()
             }.orEmpty()
-            val best = releases
+            val parsed = releases
                 .mapNotNull { release ->
                     val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     val version = tag.removePrefix("v")
@@ -143,6 +152,11 @@ object AppUpdateChecker {
                         ?.groupValues?.get(1)?.toLongOrNull()
                     Triple(version, release, code)
                 }
+            if (parsed.isNotEmpty()) lastError.value = null
+            latestTag.value = parsed.maxByOrNull { (version, _, code) ->
+                code ?: parseVersion(version).parts.fold(0L) { acc, part -> acc * 1000 + part }
+            }?.first
+            val best = parsed
                 .filter { (version, _, code) ->
                     if (code != null) code > BuildConfig.VERSION_CODE
                     else isNewer(version, BuildConfig.VERSION_NAME)
@@ -215,7 +229,7 @@ object AppUpdateChecker {
             } else {
                 _available.value = null
             }
-        }
+        }.onFailure { lastError.value = it.message ?: "Gagal memeriksa update" }
     }
 
     private fun fetchJson(url: String): kotlinx.serialization.json.JsonElement? {
