@@ -17,6 +17,13 @@ import java.io.IOException
 import java.net.URLDecoder
 import java.util.Locale
 
+private fun formatDuration(sec: Long): String {
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 data class YtVideo(
     val id: String,
     val title: String,
@@ -240,7 +247,7 @@ object RegularYouTubeFeed {
                 "commentEntityPayload" -> {
                     val props = obj.optJSONObject("properties") ?: return@walk
                     val author = obj.optJSONObject("author") ?: JSONObject()
-                    val text = props.optString("content").optJSONObject("content") ?: props.optString("content")
+                    val text = props.optJSONObject("content")?.optString("content") ?: props.optString("content")
                     val commentText = props.optJSONObject("content")?.optString("content")
                         ?: obj.optString("contentText").takeIf { it.isNotBlank() }
                         ?: props.optString("contentText")
@@ -273,10 +280,6 @@ object RegularYouTubeFeed {
         val t = text?.trim() ?: return 0
         if (!DURATION.matches(t)) return 0
         return t.split(':').fold(0L) { acc, p -> acc * 60 + (p.toLongOrNull() ?: 0) }
-    }
-    private fun formatDuration(sec: Long): String {
-        val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
     private fun looksLikeViews(s: String): Boolean {
         val l = s.lowercase(Locale.ROOT)
