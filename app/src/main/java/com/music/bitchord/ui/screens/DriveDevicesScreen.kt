@@ -23,6 +23,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.backup.DriveBackup
 import com.music.bitchord.data.backup.RemoteDevice
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import kotlinx.coroutines.launch
 
 /**
@@ -53,13 +54,14 @@ fun DriveDevicesScreen(
 
     LaunchedEffect(Unit) { DriveBackup.refreshDevices(context) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(R.string.drive_devices_title))
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(R.string.drive_devices_title))
 
         if (settings.needsDevice) {
             SettingsGroup(topSpacing = 0.dp, footer = stringResource(R.string.drive_new_device_footer)) {
@@ -112,3 +114,4 @@ fun DriveDevicesScreen(
         Spacer(Modifier.height(32.dp))
     }
 }
+    }

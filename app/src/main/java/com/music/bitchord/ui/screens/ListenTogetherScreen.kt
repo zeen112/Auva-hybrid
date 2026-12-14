@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import android.content.Intent
 import android.text.format.DateFormat
 import android.widget.Toast
@@ -153,7 +154,8 @@ fun ListenTogetherScreen(
     signedIn: Boolean,
     inviteCode: String? = null,
     inviteServer: String? = null,
-    onInviteHandled: () -> Unit = {},
+    onInviteHandled: () -> Unit = {    }
+},
     onSignIn: () -> Unit,
     contentPadding: PaddingValues,
     /**
@@ -500,13 +502,14 @@ fun ListenTogetherScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(R.string.listen_together))
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(R.string.listen_together))
 
         if (!signedIn) {
             SettingsGroup(footer = stringResource(R.string.listen_together_sign_in_footer), topSpacing = 0.dp) {

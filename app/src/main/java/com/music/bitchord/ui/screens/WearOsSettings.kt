@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,15 +94,16 @@ fun WearOsScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { WatchInstaller.refresh(context) }
     BackHandler(enabled = installingNode != null) { installingNode = null }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(
-            stringResource(if (installingNode != null) R.string.wear_os_install_title else R.string.wear_os_page_title),
-        )
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(
+                stringResource(if (installingNode != null) R.string.wear_os_install_title else R.string.wear_os_page_title),
+            )
 
         val node = installingNode
         if (node != null) {
@@ -345,3 +347,4 @@ internal fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit) 
         )
     }
 }
+    }

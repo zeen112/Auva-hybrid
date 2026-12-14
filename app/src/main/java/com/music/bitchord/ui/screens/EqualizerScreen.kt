@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -106,13 +107,14 @@ fun EqualizerScreen(
 
     val haptics = rememberHaptics()
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(R.string.equalizer))
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(R.string.equalizer))
         SettingsGroup(
             footer = stringResource(R.string.equalizer_footer),
             topSpacing = 0.dp,
@@ -269,6 +271,7 @@ fun EqualizerScreen(
         }
 
         Spacer(Modifier.height(32.dp))
+        }
     }
 }
 
@@ -809,13 +812,14 @@ fun EqualizerPresetPage(
     modifier: Modifier = Modifier,
 ) {
     val selected by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(R.string.equalizer_preset))
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(R.string.equalizer_preset))
         ChoiceGroup(
             // Custom is a state the bands can be in, not a curve anyone can
             // choose, so it is only ever listed when it is the one in force.
@@ -829,6 +833,7 @@ fun EqualizerPresetPage(
             onChosen()
         }
         Spacer(Modifier.height(32.dp))
+        }
     }
 }
 

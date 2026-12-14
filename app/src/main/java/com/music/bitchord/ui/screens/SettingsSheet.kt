@@ -189,6 +189,10 @@ import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.island.DynamicIsland
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
+import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
+import com.music.bitchord.ui.screens.settings.SettingsGlassCard
+import com.music.bitchord.ui.screens.settings.SettingsGlassSectionTitle
+import com.music.bitchord.ui.screens.settings.SettingsProfileHeader
 import com.music.bitchord.ui.theme.Inter
 import com.music.bitchord.ui.theme.Manrope
 import com.music.bitchord.ui.theme.SFProDisplay
@@ -502,47 +506,31 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(scrollState)
-            .padding(contentPadding),
+    SettingsGlassBackdrop(
+        modifier = modifier.fillMaxSize(),
     ) {
-        SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
-        if (section == null) {
-            SearchField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onSubmit = {},
-                placeholder = stringResource(R.string.settings_search_hint),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
-            )
-
-            SearchableSettingsGroup(search) {
-                val accountTitle = stringResource(R.string.account_integrations)
-                // What the row opens is the scrobbling screen, so the services it
-                // signs into are worth typing at this field even though none of
-                // them is named on the row itself.
-                row(accountTitle, "scrobbling", "last.fm", "listenbrainz") {
-                    val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn }
-                    SettingsRow(
-                        icon = SfIcons.Person,
-                        iconContent = avatarUrl?.let { url ->
-                            {
-                                AsyncImage(
-                                    model = url,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(ICON_SIZE).clip(CircleShape),
-                                )
-                            }
-                        },
-                        title = accountTitle,
-                        subtitle = account?.email?.takeIf { it.isNotBlank() }
-                            ?: stringResource(if (signedIn) R.string.signed_in else R.string.not_signed_in),
-                        onClick = onAccountScrobbling,
-                    )
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(section?.title ?: R.string.settings))
+            if (section == null) {
+                SettingsProfileHeader(
+                    signedIn = signedIn,
+                    account = account,
+                    onClick = onAccountScrobbling,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                SearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSubmit = {},
+                    placeholder = stringResource(R.string.settings_search_hint),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                )
+                SearchableSettingsGroup(search) {
                 // Sits with the account rather than with Playback: a party is up to
                 // five signed-in people, and being signed in is the whole of what
                 // the row needs before it will do anything.
@@ -3055,8 +3043,8 @@ internal fun SettingsPageTitle(text: String) {
 }
 
 /**
- * One inset card of rows, with an uppercase header above and an optional
- * plain-language [footer] below. Rows are separated by [RowDivider].
+ * One glass card of rows, with an uppercase header above and an optional footer below.
+ * Rows are separated by [RowDivider]. Visuals use glassmorphism via SettingsGlassCard.
  */
 @Composable
 internal fun SettingsGroup(
@@ -3081,13 +3069,11 @@ internal fun SettingsGroup(
     } else {
         Spacer(Modifier.height(topSpacing))
     }
-    Column(
+    SettingsGlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), GroupShape),
+            .padding(horizontal = GROUP_INSET),
+        shape = GroupShape,
     ) {
         content()
     }
@@ -3634,13 +3620,14 @@ fun SettingsChoicePage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        SettingsPageTitle(stringResource(choice.title))
+    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding),
+        ) {
+            SettingsPageTitle(stringResource(choice.title))
         when (choice) {
             SettingsChoiceKind.AUDIO_QUALITY_WIFI, SettingsChoiceKind.AUDIO_QUALITY_CELLULAR -> {
                 val wifi = choice == SettingsChoiceKind.AUDIO_QUALITY_WIFI
@@ -3990,3 +3977,5 @@ private suspend fun runPerformanceProbe(context: android.content.Context): Tripl
         }
         Triple(text, slow, !slow)
     }
+    }
+}
