@@ -63,11 +63,13 @@ object AppUpdateChecker {
 
     private const val RELEASES_URL =
         "https://api.github.com/repos/zeen112/Auva-hybrid/releases?per_page=10"
-    private val RAW_BASE =
-        "https://raw.githubusercontent.com/zeen112/Auva-hybrid/${BuildConfig.UPDATE_CHANNEL}"
-    private val VERSION_FILE_URL = "$RAW_BASE/build.gradle.kts"
+    private val RAW_BASES = listOf(
+        "https://raw.githubusercontent.com/zeen112/Auva-hybrid/${BuildConfig.UPDATE_CHANNEL}",
+        "https://cdn.jsdelivr.net/gh/zeen112/Auva-hybrid@${BuildConfig.UPDATE_CHANNEL}",
+    )
+    private val VERSION_FILE_URLS = RAW_BASES.map { "$it/build.gradle.kts" }
     /** A hand-published manifest: versionCode is authoritative when present. */
-    private val VERSION_MANIFEST_URL = "$RAW_BASE/version.json"
+    private val VERSION_MANIFEST_URLS = RAW_BASES.map { "$it/version.json" }
     private const val ACTIONS_URL =
         "https://github.com/zeen112/Auva-hybrid/actions/workflows/android.yml"
 
@@ -182,7 +184,7 @@ object AppUpdateChecker {
             // next signal. versionCode is the one number that changes with
             // every shipped build, so it can't go stale the way a version
             // name does; apkUrl is optional and may point anywhere public.
-            val manifest = fetchJson(VERSION_MANIFEST_URL) as? JsonObject
+            val manifest = VERSION_MANIFEST_URLS.firstNotNullOfOrNull { url -> fetchJson(url) as? JsonObject }
             if (manifest != null) {
                 val code = manifest["versionCode"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
                 if (code > BuildConfig.VERSION_CODE) {
@@ -204,7 +206,7 @@ object AppUpdateChecker {
             // Still nothing: the version in the source is the last signal.
             // versionCode is compared too, because many builds share one
             // versionName and a name-only check would call them all current.
-            val raw = fetchText(VERSION_FILE_URL) ?: return@runCatching
+            val raw = VERSION_FILE_URLS.firstNotNullOfOrNull { fetchText(it) } ?: return@runCatching
             val declaredCode = Regex("""bitchordVersionCode"\]\s*=\s*(\d+)""")
                 .find(raw)?.groupValues?.get(1)?.toLongOrNull()
             val declaredName = Regex("""bitchordVersionName"\]\s*=\s*"([^"]+)"""")
