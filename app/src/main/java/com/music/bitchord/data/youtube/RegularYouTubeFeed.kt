@@ -59,88 +59,153 @@ object RegularYouTubeFeed {
     private const val BASE = "https://www.youtube.com/youtubei/v1/"
     private const val ORIGIN = "https://www.youtube.com"
     private val JSON_TYPE = "application/json".toMediaType()
-    private val FALLBACK_WEB_VERSION = "2.20260708.00.00"
+    // Versi WEB yang umum valid; diperbarui aman bila YouTube menolak.
+    private const val FALLBACK_WEB_VERSION = "2.20250312.04.00"
+    @Volatile private var visitorData: String? = null
+    @Volatile private var clientVersion: String = FALLBACK_WEB_VERSION
 
     private fun post(endpoint: String, body: JSONObject): JSONObject {
         val hl = Innertube.currentLanguage.ifBlank { "en" }
         val gl = Innertube.currentRegion.ifBlank { "US" }
-        val cookie = Innertube.cookie
-        val clientVersion = FALLBACK_WEB_VERSION
-        body.put("context", JSONObject().put("client", JSONObject()
+        val client = JSONObject()
             .put("clientName", "WEB")
             .put("clientVersion", clientVersion)
             .put("hl", hl)
             .put("gl", gl)
-        ))
+        visitorData?.takeIf { it.isNotBlank() }?.let { client.put("visitorData", it) }
+        body.put("context", JSONObject().put("client", client))
         val pref = "PREF=hl=$hl&gl=$gl"
-        val cookieHeader = listOfNotNull(cookie?.takeIf { it.isNotBlank() }, pref).joinToString("; ")
-        val req = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url("${BASE}${endpoint}?prettyPrint=false&hl=$hl&gl=$gl")
             .post(body.toString().toRequestBody(JSON_TYPE))
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
             .header("Accept-Language", "$hl-$gl,$hl;q=0.9,en-US;q=0.8,en;q=0.7")
-            .header("Cookie", cookieHeader)
+            .header("Cookie", pref)
             .header("Origin", ORIGIN)
             .header("Referer", "$ORIGIN/")
             .header("X-Youtube-Client-Name", "1")
             .header("X-Youtube-Client-Version", clientVersion)
-            .build()
+        visitorData?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("X-Goog-Visitor-Id", it) }
+        val req = reqBuilder.build()
         Http.client.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw IOException("YouTube returned ${r.code}")
-            return JSONObject(text)
+            if (!r.isSuccessful) throw IOException("YouTube merespons ${r.code}. Coba lagi nanti.")
+            val trimmed = text.trimStart()
+            if (trimmed.startsWith("<")) {
+                val lower = trimmed.lowercase(Locale.ROOT)
+                when {
+                    lower.contains("consent") -> throw IOException("YouTube meminta persetujuan cookie/consent. Coba lagi atau buka YouTube di browser sekali.")
+                    lower.contains("captcha") || lower.contains("unusual traffic") || lower.contains("robot") ->
+                        throw IOException("YouTube mendeteksi trafik otomatis (bot check). Coba lagi nanti.")
+                    else -> throw IOException("Respons YouTube tidak valid (bukan video). Coba lagi.")
+                }
+            }
+            val root = runCatching { JSONObject(text) }.getOrElse {
+                throw IOException("Respons YouTube tidak bisa dibaca. Coba lagi.")
+            }
+            detectApiError(root)
+            // Simpan visitorData dari respons untuk request berikutnya (tanpa secret).
+            root.optJSONObject("responseContext")
+                ?.optString("visitorData")?.takeIf { it.isNotBlank() }?.let { visitorData = it }
+            root.optJSONObject("responseContext")
+                ?.optJSONArray("serviceTrackingParams")?.let { /* no-op, keep parsing safe */ }
+            return root
+        }
+    }
+
+    private fun detectApiError(root: JSONObject) {
+        val alerts = root.optJSONArray("alerts")
+        if (alerts != null) {
+            for (i in 0 until alerts.length()) {
+                val alert = alerts.optJSONObject(i)?.optJSONObject("alertRenderer") ?: continue
+                val type = alert.optString("type")
+                val text = alert.text("text") ?: alert.text("alertText")
+                if (type.equals("ERROR", true) && !text.isNullOrBlank()) {
+                    throw IOException(text)
+                }
+            }
+        }
+        val reason = root.optJSONObject("playabilityStatus")?.optString("reason")?.takeIf { it.isNotBlank() }
+        val status = root.optJSONObject("playabilityStatus")?.optString("status")
+        if (status.equals("LOGIN_REQUIRED", true) && reason != null) {
+            throw IOException(reason)
         }
     }
 
     suspend fun home(next: String? = null): YtFeedPage = withContext(Dispatchers.IO) {
-        val body = if (next != null) JSONObject().put("continuation", next)
-        else JSONObject().put("browseId", "FEwhat_to_watch")
-        parseFeed(post("browse", body))
+        runCatching {
+            val body = if (next != null) JSONObject().put("continuation", next)
+            else JSONObject().put("browseId", "FEtrending")
+            parseFeed(post("browse", body))
+        }.getOrElse { e -> if (e is IOException) throw e else throw IOException(e.message ?: "Gagal memuat beranda video.") }
     }
 
     suspend fun search(query: String, next: String? = null): YtFeedPage = withContext(Dispatchers.IO) {
-        val body = if (next != null) JSONObject().put("continuation", next)
-        else JSONObject().put("query", query).put("params", "EgIQAQ%3D%3D") // Videos filter
-        parseFeed(post("search", body))
+        runCatching {
+            val body = if (next != null) JSONObject().put("continuation", next)
+            else JSONObject().put("query", query).put("params", "EgIQAQ%3D%3D") // Videos filter
+            parseFeed(post("search", body))
+        }.getOrElse { e -> if (e is IOException) throw e else throw IOException(e.message ?: "Gagal mencari video.") }
     }
 
     suspend fun watchNext(videoId: String): Pair<YtWatchDetails, List<YtVideo>> = withContext(Dispatchers.IO) {
-        val root = post("next", JSONObject().put("videoId", videoId))
-        val details = parseWatchDetails(root, videoId)
-        val related = parseRelated(root)
-        details to related
+        runCatching {
+            val root = post("next", JSONObject().put("videoId", videoId))
+            val details = parseWatchDetails(root, videoId)
+            val related = parseRelated(root)
+            details to related
+        }.getOrElse { e -> if (e is IOException) throw e else throw IOException(e.message ?: "Gagal memuat detail video.") }
     }
 
     suspend fun comments(videoId: String, next: String? = null): YtCommentsPage = withContext(Dispatchers.IO) {
-        val token = next ?: findCommentsContinuation(post("next", JSONObject().put("videoId", videoId)))
-            ?: return@withContext YtCommentsPage(emptyList(), null)
-        parseComments(post("next", JSONObject().put("continuation", token)))
+        runCatching {
+            val token = next ?: findCommentsContinuation(post("next", JSONObject().put("videoId", videoId)))
+                ?: return@runCatching YtCommentsPage(emptyList(), null)
+            parseComments(post("next", JSONObject().put("continuation", token)))
+        }.getOrElse { YtCommentsPage(emptyList(), null) }
     }
 
-    private fun parseFeed(root: JSONObject): YtFeedPage {
+    private fun parseFeed(root: JSONObject): YtFeedPage = runCatching {
         val videos = LinkedHashMap<String, YtVideo>()
         var next: String? = null
         root.walk { key, obj ->
             when (key) {
                 "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "richItemRenderer" -> {
-                    val v = if (key == "richItemRenderer") parseRichItem(obj) else parseVideoRenderer(obj)
-                    if (v != null && !isMusicLike(v)) videos.putIfAbsent(v.id, v)
+                    val v = runCatching { if (key == "richItemRenderer") parseRichItem(obj) else parseVideoRenderer(obj) }.getOrNull()
+                    if (v != null && !isMusicLike(v) && !hasMusicMetadata(obj)) videos.putIfAbsent(v.id, v)
                 }
                 "lockupViewModel" -> if (obj.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO") {
-                    parseLockup(obj)?.let { if (!isMusicLike(it)) videos.putIfAbsent(it.id, it) }
+                    runCatching { parseLockup(obj) }.getOrNull()?.let { if (!isMusicLike(it) && !hasMusicMetadata(obj)) videos.putIfAbsent(it.id, it) }
                 }
                 "continuationCommand" -> if (next == null) next = obj.optString("token").ifBlank { null }
-                "continuationEndpoint" -> if (next == null) next = obj.optJSONObject("continuationCommand")?.optString("token")?.ifBlank { null }
+                "continuationEndpoint" -> if (next == null) {
+                    next = obj.optJSONObject("continuationCommand")?.optString("token")?.ifBlank { null }
+                        ?: obj.optJSONObject("commandExecutorCommand")?.optJSONArray("commands")
+                            ?.optJSONObject(1)?.optJSONObject("continuationCommand")?.optString("token")?.ifBlank { null }
+                }
+                "reloadContinuationData" -> if (next == null) next = obj.optString("continuation").ifBlank { null }
             }
         }
-        return YtFeedPage(videos.values.toList(), next)
-    }
+        YtFeedPage(videos.values.toList(), next)
+    }.getOrDefault(YtFeedPage(emptyList(), null))
 
     private fun isMusicLike(v: YtVideo): Boolean {
-        val t = "${v.title} ${v.channel}".lowercase(Locale.ROOT)
-        val musicHints = listOf("official music video", "official audio", "lyric video", "lyrics video", "music video", "mv)", "(mv", "audio only")
-        // keep borderline cases out only when strongly music-marked; regular videos are default
-        return musicHints.any { t.contains(it) } && !t.contains("podcast") && !t.contains("interview")
+        val title = v.title.lowercase(Locale.ROOT)
+        val channel = v.channel.lowercase(Locale.ROOT)
+        val safe = listOf("podcast", "interview", "reaction", "tutorial", "gaming", "gameplay", "review", "unboxing", "walkthrough")
+        if (safe.any { title.contains(it) || channel.contains(it) }) return false
+        val channelMusic = channel.endsWith(" - topic") || channel.contains("vevo") || channel.contains("music") || channel.contains("records")
+        val titleHints = listOf(
+            "official music video", "official video", "lyric video", "lyrics", "audio", "mv", "m/v",
+            "visualizer", "performance video", "music video", "official audio"
+        )
+        val titleMusic = titleHints.any { title.contains(it) }
+        return channelMusic || titleMusic
+    }
+
+    private fun hasMusicMetadata(obj: JSONObject): Boolean {
+        val fields = obj.collectStrings("musicVideoType") + obj.collectStrings("category") + obj.collectStrings("categoryName")
+        return fields.any { it.contains("MUSIC", true) || it.equals("Music", true) }
     }
 
     private fun parseRichItem(o: JSONObject): YtVideo? {
@@ -161,7 +226,9 @@ object RegularYouTubeFeed {
         val isLive = o.collectStrings("style").any { it.contains("LIVE", true) } || o.collectStrings("text").any { it.equals("LIVE", true) || it.contains("watching", true) }
         val views = o.text("viewCountText") ?: o.text("shortViewCountText")
         val published = o.text("publishedTimeText")
-        return YtVideo(id, title, channel, channelId, "https://i.ytimg.com/vi/$id/hqdefault.jpg", parseDuration(duration), views, published, isLive)
+        val thumb = o.optJSONObject("thumbnail")?.thumbnails()?.lastOrNull()
+            ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        return YtVideo(id, title, channel, channelId, abs(thumb), parseDuration(duration), views, published, isLive)
     }
 
     private fun parseLockup(o: JSONObject): YtVideo? {
@@ -180,21 +247,29 @@ object RegularYouTubeFeed {
         val views = parts.firstOrNull { looksLikeViews(it) }
         val published = parts.lastOrNull { looksLikeAge(it) }
         val channelId = o.collectStrings("browseId").firstOrNull { it.startsWith("UC") }
-        return YtVideo(id, title, channel, channelId, "https://i.ytimg.com/vi/$id/hqdefault.jpg", parseDuration(duration), views, published, isLive)
+        val thumb = o.optJSONObject("contentImage")?.optJSONObject("imageViewModel")?.optJSONObject("image")
+            ?.thumbnails()?.lastOrNull() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        return YtVideo(id, title, channel, channelId, abs(thumb), parseDuration(duration), views, published, isLive)
     }
 
-    private fun parseRelated(root: JSONObject): List<YtVideo> {
+    private fun parseRelated(root: JSONObject): List<YtVideo> = runCatching {
         val out = LinkedHashMap<String, YtVideo>()
         root.walk { key, obj ->
             when (key) {
-                "compactVideoRenderer", "videoRenderer" -> parseVideoRenderer(obj)?.let { if (!isMusicLike(it)) out.putIfAbsent(it.id, it) }
-                "lockupViewModel" -> if (obj.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO") parseLockup(obj)?.let { if (!isMusicLike(it)) out.putIfAbsent(it.id, it) }
+                "compactVideoRenderer", "videoRenderer" -> runCatching { parseVideoRenderer(obj) }.getOrNull()?.let {
+                    if (!isMusicLike(it) && !hasMusicMetadata(obj)) out.putIfAbsent(it.id, it)
+                }
+                "lockupViewModel" -> if (obj.optString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO") {
+                    runCatching { parseLockup(obj) }.getOrNull()?.let {
+                        if (!isMusicLike(it) && !hasMusicMetadata(obj)) out.putIfAbsent(it.id, it)
+                    }
+                }
             }
         }
-        return out.values.take(30).toList()
-    }
+        out.values.take(30).toList()
+    }.getOrDefault(emptyList())
 
-    private fun parseWatchDetails(root: JSONObject, videoId: String): YtWatchDetails {
+    private fun parseWatchDetails(root: JSONObject, videoId: String): YtWatchDetails = runCatching {
         val contents = root.optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")?.optJSONObject("results")?.optJSONObject("results")
         val primary = contents?.optJSONArray("contents")
         var title = ""; var channel = ""; var channelId: String? = null; var channelAvatar: String? = null
@@ -221,8 +296,8 @@ object RegularYouTubeFeed {
         if (title.isBlank()) {
             root.walk { key, obj -> if (key == "videoPrimaryInfoRenderer" && title.isBlank()) title = obj.text("title").orEmpty() }
         }
-        return YtWatchDetails(videoId, title.ifBlank { videoId }, channel, channelId, channelAvatar?.let(::abs), subs, views, published, desc, like)
-    }
+        YtWatchDetails(videoId, title.ifBlank { videoId }, channel, channelId, channelAvatar?.let(::abs), subs, views, published, desc, like)
+    }.getOrDefault(YtWatchDetails(videoId, videoId, "", null, null, null, null, null, "", null))
 
     private fun findCommentsContinuation(root: JSONObject): String? {
         var token: String? = null

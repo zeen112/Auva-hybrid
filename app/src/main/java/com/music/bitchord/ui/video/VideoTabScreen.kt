@@ -143,55 +143,74 @@ fun VideoTabScreen(
     var results by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
     var feed by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
     var feedLoading by remember { mutableStateOf(false) }
+    var feedNext by remember { mutableStateOf<String?>(null) }
+    var searchNext by remember { mutableStateOf<String?>(null) }
+    var loadingMore by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(historyStore.read()) }
     var selected by remember { mutableStateOf<VideoItemUi?>(null) }
     var recommendations by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
     var recLoading by remember { mutableStateOf(false) }
-    var selectedCategory by rememberSaveable { mutableStateOf("Semua") }
-    val categories = listOf("Semua", "Musik", "Game", "Berita", "Live", "Podcast", "Olahraga")
+    var selectedCategory by rememberSaveable { mutableStateOf("Trending") }
+    val categories = listOf("Trending", "Gaming", "Berita", "Komedi", "Olahraga", "Teknologi", "Film")
+    fun categoryQuery(cat: String): String = when (cat) {
+        "Gaming" -> "gaming"
+        "Berita" -> "berita"
+        "Komedi" -> "komedi"
+        "Olahraga" -> "olahraga"
+        "Teknologi" -> "teknologi"
+        "Film" -> "film"
+        else -> "trending"
+    }
 
-    fun loadHome(category: String = selectedCategory) {
+    fun loadHome(category: String = selectedCategory, reset: Boolean = true) {
         scope.launch {
-            feedLoading = true
-            error = null
-            val q = when (category) {
-                "Semua" -> null
-                "Live" -> "live"
-                else -> category.lowercase()
+            if (reset) { feedLoading = true; error = null; feedNext = null } else loadingMore = true
+            val next = if (reset) null else feedNext
+            val res = runCatching {
+                if (category == "Trending") RegularYouTubeFeed.home(next) else RegularYouTubeFeed.search(categoryQuery(category), next)
             }
-            val page = runCatching {
-                if (q == null) RegularYouTubeFeed.home() else RegularYouTubeFeed.search(q)
-            }.getOrNull()
-            feed = page?.videos.orEmpty().map { it.toUi() }
-            feedLoading = false
-            if (feed.isEmpty() && page == null) error = "Gagal memuat beranda video."
+            if (reset) feedLoading = false else loadingMore = false
+            res.onSuccess { page ->
+                val items = page.videos.map { it.toUi() }
+                feed = if (reset) items else (feed + items).distinctBy { it.videoId }
+                feedNext = page.next
+                if (feed.isEmpty()) error = "Tidak ada video yang bisa ditampilkan."
+            }.onFailure { e -> if (reset) { feed = emptyList(); error = e.message ?: "Gagal memuat beranda video." } }
         }
     }
 
-    LaunchedEffect(Unit) { if (feed.isEmpty()) loadHome("Semua") }
+    LaunchedEffect(Unit) { if (feed.isEmpty()) loadHome("Trending") }
 
-    fun runSearch() {
+    fun runSearch(reset: Boolean = true) {
         val q = query.trim()
-        if (q.isBlank()) return
+        if (q.isBlank()) {
+            results = emptyList()
+            searchNext = null
+            if (feed.isEmpty()) loadHome(selectedCategory) else error = null
+            return
+        }
         scope.launch {
-            loading = true
-            error = null
-            val res = runCatching { RegularYouTubeFeed.search(q) }
-            loading = false
+            if (reset) { loading = true; error = null; searchNext = null } else loadingMore = true
+            val res = runCatching { RegularYouTubeFeed.search(q, if (reset) null else searchNext) }
+            if (reset) loading = false else loadingMore = false
             res.onSuccess { page ->
-                results = page.videos.map { it.toUi() }
+                val items = page.videos.map { it.toUi() }
+                results = if (reset) items else (results + items).distinctBy { it.videoId }
+                searchNext = page.next
                 if (results.isEmpty()) error = "Tidak ada hasil video."
-            }.onFailure { error = it.message ?: "Gagal mencari video." }
+            }.onFailure { e -> if (reset) { results = emptyList(); error = e.message ?: "Gagal mencari video." } }
         }
     }
 
     fun openVideo(item: VideoItemUi) {
         selected = item
-        historyStore.add(VideoHistoryItem(item.videoId, item.title, item.channel, item.thumbnailUrl, item.durationText))
-        history = historyStore.read()
+        runCatching { historyStore.add(VideoHistoryItem(item.videoId, item.title, item.channel, item.thumbnailUrl, item.durationText)) }
+        history = runCatching { historyStore.read() }.getOrDefault(history)
         scope.launch {
             recLoading = true
-            val rec = runCatching { RegularYouTubeFeed.watchNext(item.videoId).second }.getOrDefault(emptyList())
+            val rec = withContext(Dispatchers.IO) {
+                runCatching { RegularYouTubeFeed.watchNext(item.videoId).second }.getOrDefault(emptyList())
+            }
             recommendations = rec.filter { it.id != item.videoId }.map { it.toUi() }
             recLoading = false
         }
@@ -245,7 +264,10 @@ fun VideoTabScreen(
                         selected = selectedCategory == cat,
                         onClick = {
                             selectedCategory = cat
-                            if (query.isBlank()) loadHome(cat) else { query = cat.takeIf { it != "Semua" }.orEmpty(); runSearch() }
+                            query = ""
+                            results = emptyList()
+                            searchNext = null
+                            loadHome(cat)
                         },
                         label = { Text(cat) },
                     )
@@ -256,13 +278,35 @@ fun VideoTabScreen(
             item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(modifier = Modifier.size(28.dp)) } }
         }
         if (error != null) {
-            item { Text(error ?: "", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(error ?: "", color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        if (results.isNotEmpty() || query.isNotBlank()) runSearch(reset = results.isEmpty()) else loadHome(selectedCategory)
+                    }) { Text("Coba lagi") }
+                }
+            }
         }
-        val list = if (results.isNotEmpty()) results else feed
-        val title = if (results.isNotEmpty()) "Hasil pencarian" else "Beranda video"
+        val showingSearch = results.isNotEmpty() || (query.isNotBlank() && searchNext != null)
+        val list = if (showingSearch) results else feed
+        val title = if (showingSearch) "Hasil pencarian" else "Beranda video"
         if (list.isNotEmpty()) {
             item { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             items(list, key = { "v:${it.videoId}" }) { item -> VideoCard(item = item, onClick = { openVideo(item) }) }
+            val nextToken = if (showingSearch) searchNext else feedNext
+            if (nextToken != null) {
+                item {
+                    LaunchedEffect(nextToken, list.size) {
+                        if (!loadingMore && !loading && !feedLoading) {
+                            if (showingSearch) runSearch(reset = false) else loadHome(selectedCategory, reset = false)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
+                        if (loadingMore) CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
         }
         if (history.isNotEmpty() && results.isEmpty()) {
             item {
@@ -352,6 +396,7 @@ private fun VideoPlayerScreen(
     val player = remember {
         ExoPlayer.Builder(context).build().apply { playWhenReady = true }
     }
+    var textureView by remember { mutableStateOf<TextureView?>(null) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -360,13 +405,19 @@ private fun VideoPlayerScreen(
                 if (playbackState == Player.STATE_READY) durationMs = player.duration.coerceAtLeast(0L)
             }
             override fun onPlayerError(playbackException: PlaybackException) {
-                error = playbackException.message ?: "Gagal memutar video."
+                val msg = playbackException.message ?: "Gagal memutar video."
+                error = if (msg.contains("Source error", true) || msg.contains("merge", true)) {
+                    "Gagal memuat stream audio/video. Coba lagi."
+                } else msg
             }
         }
         player.addListener(listener)
         onDispose {
-            player.removeListener(listener)
-            player.release()
+            runCatching { player.removeListener(listener) }
+            runCatching { player.clearVideoTextureView(textureView) }
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
+            runCatching { player.release() }
         }
     }
 
@@ -403,15 +454,22 @@ private fun VideoPlayerScreen(
             }
             loading = false
             result.onSuccess { (v, a) ->
-                if (v == null) { error = "Video tidak tersedia untuk diputar."; return@onSuccess }
+                if (v == null) { error = "Video tidak tersedia untuk diputar. Coba lagi."; return@onSuccess }
                 stream = v; audio = a; heights = v.heights; selectedHeight = v.height
                 val pos = player.currentPosition
                 val playNow = player.playWhenReady
-                player.setMediaSource(buildMergedSource(v, a))
-                player.prepare()
-                player.seekTo(pos.coerceAtLeast(0L))
-                player.playWhenReady = playNow
-                player.setPlaybackSpeed(speed)
+                val merged = runCatching { buildMergedSource(v, a) }
+                merged.onSuccess { src ->
+                    runCatching {
+                        player.setMediaSource(src)
+                        player.prepare()
+                        player.seekTo(pos.coerceAtLeast(0L))
+                        player.playWhenReady = playNow
+                        player.setPlaybackSpeed(speed)
+                    }.onFailure { ex -> error = ex.message ?: "Gagal menyiapkan pemutar." }
+                }.onFailure { ex ->
+                    error = "Gagal menyiapkan stream (audio/video): ${ex.message ?: "tidak diketahui"}"
+                }
             }.onFailure { error = it.message ?: "Gagal memuat video." }
         }
     }
@@ -482,9 +540,22 @@ private fun VideoPlayerScreen(
                     .background(Color.Black).clickable { showControls = !showControls },
             ) {
                 AndroidView(
-                    factory = { ctx -> TextureView(ctx).apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); player.setVideoTextureView(this) } },
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            textureView = this
+                            player.setVideoTextureView(this)
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
-                    update = { view -> player.setVideoTextureView(view) },
+                    update = { view ->
+                        textureView = view
+                        runCatching { player.setVideoTextureView(view) }
+                    },
+                    onRelease = { view ->
+                        runCatching { player.clearVideoTextureView(view) }
+                        if (textureView === view) textureView = null
+                    },
                 )
                 if (loading) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
                 if (error != null) {
