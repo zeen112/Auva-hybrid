@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -89,6 +90,13 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.spotify_library_subtitle),
             SPOTIFY_BROWSE_ID,
         ).takeIf { spotifyConnected }?.copy(logo = Res.drawable.spotify_logo),
+        // Video YouTube biasa (feed/cari/riwayat/pemutar terpisah dari musik).
+        link(
+            "Video",
+            "Tonton video YouTube",
+            VIDEO_LIBRARY_BROWSE_ID,
+            icon = Icons.Rounded.SmartDisplay,
+        ),
     )
 }
 
@@ -134,6 +142,9 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
+
+/** Halaman video YouTube biasa di Perpustakaan (terpisah dari pemutar musik). */
+const val VIDEO_LIBRARY_BROWSE_ID = "app:video_library"
 
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"

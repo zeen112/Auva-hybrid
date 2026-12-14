@@ -64,7 +64,6 @@ import com.music.bitchord.ui.player.LyricSyncStudioScreen
 import com.music.bitchord.ui.player.stems.StemStudioScreen
 import com.music.bitchord.ui.screens.chords.CommunityChordsScreen
 import com.music.bitchord.ui.screens.social.TasteMatchScreen
-import com.music.bitchord.ui.video.VideoTabScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -85,7 +84,6 @@ private enum class ToolTab(val label: String) {
     PRACTICE("Latihan"),
     SETLIST("Setlist"),
     LIBRARY("Pustaka"),
-    VIDEO("Video"),
     LYRIC_SYNC("Sinkron lirik"),
     STEM("Stem"),
     TASTE("Selera"),
@@ -121,13 +119,10 @@ fun MusicianToolsScreen(
     onTogglePlay: () -> Unit = {},
     lyrics: List<LyricLine>? = null,
     onPlaySong: (String) -> Unit = {},
-    onPauseMainMusic: () -> Unit = {},
-    onResumeMainMusic: () -> Unit = {},
-    onMainMusicIsPlaying: () -> Boolean = { false },
 ) {
     var tab by remember { mutableStateOf(ToolTab.TUNER) }
     val libraryDoctorState = rememberLibraryDoctorState()
-    val selfScrolling = tab == ToolTab.VIDEO || tab == ToolTab.LYRIC_SYNC || tab == ToolTab.STEM ||
+    val selfScrolling = tab == ToolTab.LYRIC_SYNC || tab == ToolTab.STEM ||
         tab == ToolTab.TASTE || tab == ToolTab.COMMUNITY_CHORDS
     Column(
         modifier = modifier
@@ -204,14 +199,6 @@ fun MusicianToolsScreen(
                 onPlaySong = onPlaySong,
             )
             ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
-            ToolTab.VIDEO -> Box(Modifier.weight(1f, fill = true)) {
-                VideoTabScreen(
-                    contentPadding = PaddingValues(0.dp),
-                    onPauseMainMusic = onPauseMainMusic,
-                    onResumeMainMusic = onResumeMainMusic,
-                    onMainMusicIsPlaying = onMainMusicIsPlaying,
-                )
-            }
             ToolTab.LYRIC_SYNC -> Box(Modifier.weight(1f, fill = true)) {
                 LyricSyncStudioScreen(
                     lines = lyrics.orEmpty(),

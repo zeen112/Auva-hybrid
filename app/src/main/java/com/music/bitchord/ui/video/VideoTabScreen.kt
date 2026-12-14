@@ -1,3 +1,7 @@
+/*
+ * Adapted from LePlay (https://github.com/leplaydotapp/leplay), GPL-3.0.
+ * Reimplemented for Auva: uses existing Innertube/ExoPlayer stack and Auva UI.
+ */
 package com.music.bitchord.ui.video
 
 import android.app.Activity
@@ -120,10 +124,25 @@ fun VideoTabScreen(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
+    var feed by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
+    var feedLoading by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(historyStore.read()) }
     var selected by remember { mutableStateOf<VideoItemUi?>(null) }
     var recommendations by remember { mutableStateOf<List<VideoItemUi>>(emptyList()) }
     var recLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (feed.isNotEmpty()) return@LaunchedEffect
+        feedLoading = true
+        val home = YtMusicRepository.home().getOrNull()
+        feed = home?.shelves.orEmpty()
+            .flatMap { shelf -> shelf.items }
+            .filter { !it.videoId.isNullOrBlank() && it.isVideo }
+            .distinctBy { it.videoId }
+            .take(30)
+            .map { VideoItemUi(it.videoId!!, it.title, it.subtitle, it.thumbnailUrl, null, true) }
+        feedLoading = false
+    }
 
     fun Song.toVideoItemUi(): VideoItemUi = VideoItemUi(
         videoId = videoId,
@@ -252,6 +271,25 @@ fun VideoTabScreen(
             }
             items(results, key = { "r:${it.videoId}" }) { item ->
                 VideoResultRow(item = item, onClick = { openVideo(item) })
+            }
+        } else {
+            if (feedLoading) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+            } else if (feed.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Beranda video",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                items(feed, key = { "f:${it.videoId}" }) { item ->
+                    VideoResultRow(item = item, onClick = { openVideo(item) })
+                }
             }
         }
         if (history.isNotEmpty()) {

@@ -1,3 +1,7 @@
+/*
+ * Adapted from LePlay (https://github.com/leplaydotapp/leplay), GPL-3.0.
+ * Local watch-history store for Auva video library (kept separate from music history).
+ */
 package com.music.bitchord.ui.video
 
 import android.content.Context

@@ -28,6 +28,7 @@ sealed interface AppRoute {
     data object PosterLagu : AppRoute
     data object Handoff : AppRoute
     data object MusicianTools : AppRoute
+    data object VideoLibrary : AppRoute
     data object About : AppRoute
     data object History : AppRoute
     data object Discord : AppRoute
@@ -104,6 +105,7 @@ private val simpleRoutes: List<AppRoute> = listOf(
     AppRoute.PosterLagu,
     AppRoute.Handoff,
     AppRoute.MusicianTools,
+    AppRoute.VideoLibrary,
     AppRoute.About,
     AppRoute.History,
     AppRoute.Discord,
