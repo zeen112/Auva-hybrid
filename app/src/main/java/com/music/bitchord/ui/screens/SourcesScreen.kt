@@ -1,7 +1,6 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -196,14 +195,13 @@ fun SourcesScreen(
     /** Whether the ceiling in force right now would cap a lossless stream anyway. */
     val cappedByQuality = ceiling != AudioQuality.LOSSLESS
 
-    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
-        ) {
-            SettingsPageTitle(stringResource(R.string.source))
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+    ) {
+        SettingsPageTitle(stringResource(R.string.source))
 
         SettingsGroup(
             header = stringResource(R.string.sources_order_header),
@@ -1059,4 +1057,3 @@ internal fun SourceEditorAlert(
         onDismiss = onDismiss,
     )
 }
-    }

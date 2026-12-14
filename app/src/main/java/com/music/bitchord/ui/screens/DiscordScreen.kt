@@ -1,7 +1,6 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -206,14 +205,13 @@ fun DiscordScreen(
         }
     }
 
-    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
-        ) {
-            SettingsPageTitle(stringResource(R.string.discord))
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+    ) {
+        SettingsPageTitle(stringResource(R.string.discord))
 
         DiscordAccountCard(
             connected = connected,
@@ -813,4 +811,3 @@ fun DiscordDialogHost(
 @Composable
 private fun appName(): String =
     LocalContext.current.getString(R.string.app_name).removeSuffix(" Dev")
-    }

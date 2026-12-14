@@ -80,13 +80,12 @@ fun DynamicIslandPage(onClose: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding(),
-                ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -115,7 +114,6 @@ fun DynamicIslandPage(onClose: () -> Unit) {
                     PermissionWidget()
                     Spacer(Modifier.height(24.dp))
                 }
-            }
             }
         }
     }

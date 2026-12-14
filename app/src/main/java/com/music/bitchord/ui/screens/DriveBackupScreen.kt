@@ -44,7 +44,6 @@ import com.music.bitchord.data.backup.RemoteDevice
 import com.music.bitchord.data.backup.ReplaySync
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.screens.settings.SettingsGlassBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -172,14 +171,13 @@ fun DriveBackupScreen(
     val connected = settings.account != null
     val ready = connected && !settings.needsDevice
 
-    SettingsGlassBackdrop(modifier = modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
-        ) {
-            SettingsPageTitle(stringResource(R.string.drive_backup_title))
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+    ) {
+        SettingsPageTitle(stringResource(R.string.drive_backup_title))
 
         if (!available) {
             SettingsGroup(topSpacing = 0.dp) {
@@ -374,7 +372,6 @@ fun DriveBackupScreen(
             )
         }
         Spacer(Modifier.height(32.dp))
-        }
     }
 }
 
