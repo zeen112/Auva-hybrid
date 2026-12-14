@@ -38,6 +38,14 @@ class SupabaseSocialRepository(
         return result
     }
 
+    suspend fun getProfiles(limit: Int = 50): List<SupabaseProfile> {
+        if (!isConfigured()) return emptyList()
+        return getList(
+            table = "profiles",
+            query = mapOf("select" to "*", "order" to "updated_at.desc", "limit" to limit.toString()),
+        )
+    }
+
     suspend fun upsertProfile(profile: SupabaseProfile): SupabaseProfile? {
         if (!isConfigured() || profile.id.isBlank()) return null
         val result = postList<SupabaseProfile>(
@@ -95,20 +103,17 @@ class SupabaseSocialRepository(
         table: String,
         query: Map<String, String>,
     ): List<T> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = buildUrl(table, query) ?: return@withContext emptyList()
-            val request = Request.Builder()
-                .url(url)
-                .get()
-                .applyHeaders()
-                .build()
-            Http.transportClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) return@withContext emptyList()
-                json.decodeFromString<List<T>>(body)
-            }
-        }.getOrDefault(emptyList())
+        val url = buildUrl(table, query) ?: error("URL Supabase tidak valid")
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .applyHeaders()
+            .build()
+        Http.transportClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("Supabase ${response.code}: ${body.take(120)}")
+            if (body.isBlank()) emptyList() else json.decodeFromString<List<T>>(body)
+        }
     }
 
     private suspend inline fun <reified T> postList(
@@ -116,20 +121,17 @@ class SupabaseSocialRepository(
         body: String,
         prefer: String,
     ): List<T> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = buildUrl(table, emptyMap()) ?: return@withContext emptyList()
-            val request = Request.Builder()
-                .url(url)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .applyHeaders(prefer = prefer)
-                .build()
-            Http.transportClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val text = response.body?.string().orEmpty()
-                if (text.isBlank()) return@withContext emptyList()
-                json.decodeFromString<List<T>>(text)
-            }
-        }.getOrDefault(emptyList())
+        val url = buildUrl(table, emptyMap()) ?: error("URL Supabase tidak valid")
+        val request = Request.Builder()
+            .url(url)
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .applyHeaders(prefer = prefer)
+            .build()
+        Http.transportClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("Supabase ${response.code}: ${text.take(120)}")
+            if (text.isBlank()) emptyList() else json.decodeFromString<List<T>>(text)
+        }
     }
 
     private suspend inline fun <reified T> patchList(
@@ -137,20 +139,17 @@ class SupabaseSocialRepository(
         id: String,
         body: String,
     ): List<T> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = buildUrl(table, mapOf("id" to "eq.$id")) ?: return@withContext emptyList()
-            val request = Request.Builder()
-                .url(url)
-                .patch(body.toRequestBody(JSON_MEDIA_TYPE))
-                .applyHeaders(prefer = "return=representation")
-                .build()
-            Http.transportClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val text = response.body?.string().orEmpty()
-                if (text.isBlank()) return@withContext emptyList()
-                json.decodeFromString<List<T>>(text)
-            }
-        }.getOrDefault(emptyList())
+        val url = buildUrl(table, mapOf("id" to "eq.$id")) ?: error("URL Supabase tidak valid")
+        val request = Request.Builder()
+            .url(url)
+            .patch(body.toRequestBody(JSON_MEDIA_TYPE))
+            .applyHeaders(prefer = "return=representation")
+            .build()
+        Http.transportClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("Supabase ${response.code}: ${text.take(120)}")
+            if (text.isBlank()) emptyList() else json.decodeFromString<List<T>>(text)
+        }
     }
 
     private fun buildUrl(table: String, query: Map<String, String>): String? {

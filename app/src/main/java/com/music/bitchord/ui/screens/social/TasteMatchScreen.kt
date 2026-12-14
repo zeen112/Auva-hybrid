@@ -34,23 +34,81 @@ import com.music.bitchord.data.social.TasteMatchResult
 import com.music.bitchord.data.social.TasteMatchStore
 import com.music.bitchord.data.social.TastePeer
 import com.music.bitchord.data.social.TasteProfile
+import com.music.bitchord.data.supabase.SupabaseProfile
+import com.music.bitchord.data.supabase.SupabaseSocialRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+private const val TASTE_SUPABASE_MARKER = "tm1:"
 
 @Composable
 fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val repo = remember { SupabaseSocialRepository() }
+    val supabaseOn = remember { repo.isConfigured() }
+    val json = remember { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
     var profile by remember { mutableStateOf(TasteProfile()) }
     var peers by remember { mutableStateOf<List<TastePeer>>(emptyList()) }
     var matches by remember { mutableStateOf<List<TasteMatchResult>>(emptyList()) }
     var importText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var sourceLabel by remember { mutableStateOf(if (supabaseOn) "Supabase" else "Lokal") }
     var countryFilter by remember { mutableStateOf("Semua") }
     var cityFilter by remember { mutableStateOf("Semua") }
     var genreFilter by remember { mutableStateOf("Semua") }
     var minScore by remember { mutableStateOf(40) }
+
+    fun localUserId(): String {
+        val prefs = context.getSharedPreferences("taste_match_social", android.content.Context.MODE_PRIVATE)
+        val existing = prefs.getString("supabase_user_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString("supabase_user_id", created).apply()
+        return created
+    }
+
+    fun encodeProfile(p: TasteProfile): String = TASTE_SUPABASE_MARKER + json.encodeToString(TasteProfile.serializer(), p)
+
+    fun decodePeer(remote: SupabaseProfile): TastePeer? {
+        val bio = remote.bio
+        if (!bio.startsWith(TASTE_SUPABASE_MARKER)) return null
+        val p = runCatching { json.decodeFromString(TasteProfile.serializer(), bio.removePrefix(TASTE_SUPABASE_MARKER)) }.getOrNull() ?: return null
+        if (!p.optedIn) return null
+        return TastePeer(
+            id = remote.id.ifBlank { return null },
+            name = p.userName.ifBlank { remote.displayName.ifBlank { "Pengguna" } },
+            country = p.country,
+            city = if (p.shareLocation) p.city else "",
+            topArtists = p.topArtists,
+            topSongs = p.topSongs,
+            topGenres = p.topGenres,
+            artistWeights = p.artistWeights,
+            genreWeights = p.genreWeights,
+        )
+    }
+
+    fun pushProfileRemote(current: TasteProfile) {
+        if (!supabaseOn) return
+        scope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    repo.upsertProfile(
+                        SupabaseProfile(
+                            id = localUserId(),
+                            displayName = current.userName,
+                            bio = encodeProfile(current),
+                        )
+                    )
+                }.exceptionOrNull()
+            }
+            if (err != null) status = "Gagal sinkron Supabase: ${err.message?.take(60) ?: "jaringan bermasalah"}"
+        }
+    }
 
     fun refreshMatches(current: TasteProfile, source: List<TastePeer>) {
         matches = TasteMatchStore.match(current, source)
@@ -58,13 +116,40 @@ fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifie
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
-            val p = TasteMatchStore.loadProfile(context)
-            val existing = TasteMatchStore.loadPeers(context)
-            p to existing
+            val local = TasteMatchStore.loadProfile(context)
+            val localPeers = TasteMatchStore.loadPeers(context)
+            var remoteProfile: TasteProfile? = null
+            var remotePeers: List<TastePeer>? = null
+            var remoteError: String? = null
+            if (supabaseOn) {
+                runCatching {
+                    val uid = context.getSharedPreferences("taste_match_social", android.content.Context.MODE_PRIVATE)
+                        .getString("supabase_user_id", null) ?: UUID.randomUUID().toString().also {
+                            context.getSharedPreferences("taste_match_social", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("supabase_user_id", it).apply()
+                        }
+                    repo.getProfile(uid)?.let { rp ->
+                        if (rp.bio.startsWith(TASTE_SUPABASE_MARKER)) {
+                            remoteProfile = runCatching { json.decodeFromString(TasteProfile.serializer(), rp.bio.removePrefix(TASTE_SUPABASE_MARKER)) }.getOrNull()
+                        } else if (rp.displayName.isNotBlank() && local.userName.isBlank()) {
+                            remoteProfile = local.copy(userName = rp.displayName)
+                        }
+                    }
+                    val fetched = repo.getProfiles().mapNotNull { decodePeer(it) }.filter { it.id != uid }
+                    if (fetched.isNotEmpty()) remotePeers = fetched
+                }.onFailure { remoteError = it.message?.take(60) ?: "jaringan bermasalah" }
+            }
+            Triple(remoteProfile ?: local, remotePeers ?: localPeers, remoteError)
         }
         profile = loaded.first
         peers = loaded.second
         refreshMatches(loaded.first, loaded.second)
+        if (supabaseOn && loaded.third != null) {
+            sourceLabel = "Lokal"
+            status = "Supabase gagal dimuat, pakai data lokal: ${loaded.third}"
+        } else if (supabaseOn) {
+            sourceLabel = "Supabase"
+        }
     }
 
     val countries = listOf("Semua") + peers.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
@@ -88,13 +173,15 @@ fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifie
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pencocokan Selera", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Lokal-first. Profil selera dibentuk dari riwayat dengar di perangkat ini. Lokasi presisi tidak disimpan.", style = MaterialTheme.typography.bodySmall)
+                Text("Profil selera dibentuk dari riwayat dengar di perangkat ini. Lokasi presisi tidak disimpan.", style = MaterialTheme.typography.bodySmall)
+                Text("Sumber: $sourceLabel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Ikut pencocokan (opt-in)")
                     Switch(checked = profile.optedIn, onCheckedChange = {
                         profile = profile.copy(optedIn = it)
                         TasteMatchStore.saveProfile(context, profile)
                         refreshMatches(profile, peers)
+                        pushProfileRemote(profile)
                     })
                 }
                 OutlinedTextField(
@@ -117,6 +204,7 @@ fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifie
                         profile = profile.copy(shareLocation = it)
                         if (!it) profile = profile.copy(city = "")
                         TasteMatchStore.saveProfile(context, profile)
+                        pushProfileRemote(profile)
                     })
                 }
                 if (profile.shareLocation) {
@@ -136,12 +224,14 @@ fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifie
                             profile = built
                             TasteMatchStore.saveProfile(context, built)
                             refreshMatches(built, peers)
+                            pushProfileRemote(built)
                             status = "Profil selera diperbarui dari ListeningStats."
                         }
                     }) { Text("Ambil selera lokal") }
                     OutlinedButton(onClick = {
                         TasteMatchStore.saveProfile(context, profile)
                         refreshMatches(profile, peers)
+                        pushProfileRemote(profile)
                         status = "Profil disimpan."
                     }) { Text("Simpan") }
                 }
@@ -187,6 +277,33 @@ fun TasteMatchScreen(contentPadding: PaddingValues, modifier: Modifier = Modifie
                             status = "Contoh lokal dimuat."
                         }
                     }) { Text("Muat contoh") }
+                    if (supabaseOn) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                status = "Memuat peer dari Supabase..."
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val uid = context.getSharedPreferences("taste_match_social", android.content.Context.MODE_PRIVATE).getString("supabase_user_id", "").orEmpty()
+                                        repo.getProfiles().mapNotNull { decodePeer(it) }.filter { it.id != uid }
+                                    }
+                                }
+                                result.onSuccess { fetched ->
+                                    if (fetched.isNotEmpty()) {
+                                        peers = fetched
+                                        refreshMatches(profile, peers)
+                                        sourceLabel = "Supabase"
+                                        status = "Memuat ${fetched.size} profil dari Supabase."
+                                    } else {
+                                        status = "Belum ada profil cocok di Supabase, pakai data lokal."
+                                        sourceLabel = "Lokal"
+                                    }
+                                }.onFailure {
+                                    status = "Gagal memuat Supabase: ${it.message?.take(60) ?: "jaringan bermasalah"}"
+                                    sourceLabel = "Lokal"
+                                }
+                            }
+                        }) { Text("Muat Supabase") }
+                    }
                 }
             }
         }

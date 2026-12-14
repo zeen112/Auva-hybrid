@@ -57,18 +57,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.music.bitchord.data.listentogether.BlindTestGuess
 import com.music.bitchord.data.listentogether.BlindTestPlayer
 import com.music.bitchord.data.listentogether.BlindTestQuestion
+import com.music.bitchord.data.firebase.FirebasePartyRepository
+import com.music.bitchord.data.firebase.PartyBlindTestState
 import com.music.bitchord.data.listentogether.ListenTogether
-import com.music.bitchord.data.listentogether.PartyChatMessage
 import com.music.bitchord.data.listentogether.PartyRequestStatus
-import com.music.bitchord.data.listentogether.PartySongRequest
 import com.music.bitchord.data.listentogether.PartyTrack
 import com.music.bitchord.ui.components.PillTextField
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import com.music.bitchord.data.firebase.PartyChatMessage as FirebaseChatMessage
+import com.music.bitchord.data.firebase.PartySongRequest as FirebaseSongRequest
+import com.music.bitchord.data.listentogether.PartyChatMessage as LocalChatMessage
+import com.music.bitchord.data.listentogether.PartySongRequest as LocalSongRequest
 
 internal enum class PartyRoomTab { QUEUE, COMMENTS, REQUESTS }
 
@@ -77,14 +81,53 @@ internal fun PartyRoomTabs(
     state: ListenTogether.State,
     reduceAnimation: Boolean,
     onSearchSongs: suspend (String) -> List<PartyTrack>,
+    firebaseParty: FirebasePartyRepository?,
 ) {
     var tab by rememberSaveable { mutableStateOf(PartyRoomTab.QUEUE) }
-    val comments = remember { mutableStateListOf<PartyChatMessage>() }
-    val requests = remember { mutableStateListOf<PartySongRequest>() }
+    val localComments = remember { mutableStateListOf<LocalChatMessage>() }
+    val localRequests = remember { mutableStateListOf<LocalSongRequest>() }
+    var firebaseComments by remember { mutableStateOf<List<FirebaseChatMessage>>(emptyList()) }
+    var firebaseRequests by remember { mutableStateOf<List<FirebaseSongRequest>>(emptyList()) }
+    var chatConnected by remember { mutableStateOf(false) }
+    var requestsConnected by remember { mutableStateOf(false) }
     val youName = state.you?.displayName?.ifBlank { "Kamu" } ?: "Kamu"
     val isHost = state.you?.isHost == true
+    val roomCode = state.code.orEmpty()
 
-    SettingsGroup(header = "Ruang sosial", footer = "Komentar dan request lokal di perangkat ini. Sinkron server party belum didukung.") {
+    LaunchedEffect(roomCode, firebaseParty) {
+        if (roomCode.isBlank() || firebaseParty == null) {
+            firebaseComments = emptyList()
+            chatConnected = false
+            return@LaunchedEffect
+        }
+        firebaseParty.observeChat(roomCode)
+            .catch { chatConnected = false }
+            .collect { items ->
+                chatConnected = true
+                firebaseComments = items.sortedBy { it.sentAtMs }
+            }
+    }
+    LaunchedEffect(roomCode, firebaseParty) {
+        if (roomCode.isBlank() || firebaseParty == null) {
+            firebaseRequests = emptyList()
+            requestsConnected = false
+            return@LaunchedEffect
+        }
+        firebaseParty.observeSongRequests(roomCode)
+            .catch { requestsConnected = false }
+            .collect { items ->
+                requestsConnected = true
+                firebaseRequests = items.sortedBy { it.requestedAtMs }
+            }
+    }
+
+    val socialFooter = when {
+        roomCode.isBlank() -> "Komentar dan request lokal di perangkat ini."
+        chatConnected || requestsConnected -> "Komentar dan request disinkronkan lewat Firebase room."
+        else -> "Firebase belum tersambung, memakai mode lokal."
+    }
+
+    SettingsGroup(header = "Ruang sosial", footer = socialFooter) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,36 +139,37 @@ internal fun PartyRoomTabs(
             PartyTabChip("Request", tab == PartyRoomTab.REQUESTS, Modifier.weight(1f)) { tab = PartyRoomTab.REQUESTS }
         }
 
-        if (reduceAnimation) {
-            Box(Modifier.fillMaxWidth().animateContentSize()) {
-                when (tab) {
-                    PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
-                    PartyRoomTab.COMMENTS -> CommentsPanel(comments = comments, youName = youName)
-                    PartyRoomTab.REQUESTS -> RequestsPanel(
-                        requests = requests,
-                        isHost = isHost,
-                        youName = youName,
-                        onSearchSongs = onSearchSongs,
-                    )
-                }
+        val content: @Composable () -> Unit = {
+            when (tab) {
+                PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
+                PartyRoomTab.COMMENTS -> CommentsPanel(
+                    roomCode = roomCode,
+                    youName = youName,
+                    firebaseParty = firebaseParty,
+                    firebaseComments = firebaseComments,
+                    localComments = localComments,
+                    connected = chatConnected,
+                )
+                PartyRoomTab.REQUESTS -> RequestsPanel(
+                    roomCode = roomCode,
+                    requests = localRequests,
+                    firebaseRequests = firebaseRequests,
+                    connected = requestsConnected,
+                    isHost = isHost,
+                    youName = youName,
+                    firebaseParty = firebaseParty,
+                    onSearchSongs = onSearchSongs,
+                )
             }
+        }
+        if (reduceAnimation) {
+            Box(Modifier.fillMaxWidth().animateContentSize()) { content() }
         } else {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(180))) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.98f, animationSpec = tween(120))) },
                 label = "party room tab",
-            ) { selectedTab ->
-                when (selectedTab) {
-                    PartyRoomTab.QUEUE -> QueuePanel(state = state, isHost = isHost)
-                    PartyRoomTab.COMMENTS -> CommentsPanel(comments = comments, youName = youName)
-                    PartyRoomTab.REQUESTS -> RequestsPanel(
-                        requests = requests,
-                        isHost = isHost,
-                        youName = youName,
-                        onSearchSongs = onSearchSongs,
-                    )
-                }
-            }
+            ) { _ -> content() }
         }
     }
 }
@@ -188,17 +232,44 @@ private fun QueuePanel(state: ListenTogether.State, isHost: Boolean) {
 }
 
 @Composable
-private fun CommentsPanel(comments: MutableList<PartyChatMessage>, youName: String) {
+private fun CommentsPanel(
+    roomCode: String,
+    youName: String,
+    firebaseParty: FirebasePartyRepository?,
+    firebaseComments: List<FirebaseChatMessage>,
+    localComments: MutableList<LocalChatMessage>,
+    connected: Boolean,
+) {
+    val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
-    SettingsGroup(header = "Komentar", footer = "Komentar ini tampil lokal. Kirim WebSocket party butuh dukungan protokol server.") {
+    val footer = when {
+        roomCode.isBlank() -> "Komentar tampil lokal di perangkat ini."
+        connected -> "Komentar disinkronkan lewat Firebase room."
+        else -> "Firebase belum tersambung, komentar tampil lokal."
+    }
+    val showFirebase = roomCode.isNotBlank() && connected && firebaseParty != null
+    SettingsGroup(header = "Komentar", footer = footer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-            if (comments.isEmpty()) {
-                Text("Belum ada komentar.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showFirebase) {
+                if (firebaseComments.isEmpty()) {
+                    Text("Belum ada komentar.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    firebaseComments.takeLast(30).forEach { msg ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(msg.senderName.ifBlank { "Anggota" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
             } else {
-                comments.takeLast(30).forEach { msg ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Text(msg.senderName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                        Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                if (localComments.isEmpty()) {
+                    Text("Belum ada komentar.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    localComments.takeLast(30).forEach { msg ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(msg.senderName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
             }
@@ -216,7 +287,11 @@ private fun CommentsPanel(comments: MutableList<PartyChatMessage>, youName: Stri
                 TextButton(onClick = {
                     val text = draft.trim()
                     if (text.isNotBlank()) {
-                        comments.add(PartyChatMessage(senderName = youName, text = text, fromYou = true))
+                        if (showFirebase) {
+                            scope.launch { firebaseParty?.sendChat(roomCode, text, youName) }
+                        } else {
+                            localComments.add(LocalChatMessage(senderName = youName, text = text, fromYou = true))
+                        }
                         draft = ""
                     }
                 }) { Text("Kirim") }
@@ -227,9 +302,13 @@ private fun CommentsPanel(comments: MutableList<PartyChatMessage>, youName: Stri
 
 @Composable
 private fun RequestsPanel(
-    requests: MutableList<PartySongRequest>,
+    roomCode: String,
+    requests: MutableList<LocalSongRequest>,
+    firebaseRequests: List<FirebaseSongRequest>,
+    connected: Boolean,
     isHost: Boolean,
     youName: String,
+    firebaseParty: FirebasePartyRepository?,
     onSearchSongs: suspend (String) -> List<PartyTrack>,
 ) {
     val scope = rememberCoroutineScope()
@@ -237,8 +316,14 @@ private fun RequestsPanel(
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<PartyTrack>>(emptyList()) }
     var searchError by remember { mutableStateOf<String?>(null) }
+    val showFirebase = roomCode.isNotBlank() && connected && firebaseParty != null
+    val footer = when {
+        roomCode.isBlank() -> "Pencarian pakai callback app. Request lokal di perangkat ini."
+        connected -> "Request disinkronkan lewat Firebase room. Host bisa setujui ke antrian."
+        else -> "Firebase belum tersambung, request tampil lokal."
+    }
 
-    SettingsGroup(header = "Request lagu", footer = "Pencarian pakai callback app. Setuju/tolak dikelola host di perangkat ini; sinkron server party belum didukung.") {
+    SettingsGroup(header = "Request lagu", footer = footer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PillTextField(
@@ -268,38 +353,64 @@ private fun RequestsPanel(
                         Text(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onClick = {
-                        requests.add(PartySongRequest(track = track, requestedBy = youName))
+                        if (showFirebase) {
+                            scope.launch {
+                                firebaseParty?.requestSong(roomCode, track.videoId, track.title, track.artist, track.thumbnailUrl.orEmpty(), youName)
+                            }
+                        } else {
+                            requests.add(LocalSongRequest(track = track, requestedBy = youName))
+                        }
                         results = results.filterNot { it.videoId == track.videoId && it.title == track.title }
                     }) { Text("Request") }
                 }
             }
-            if (requests.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("Daftar request", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
-            requests.takeLast(20).asReversed().forEach { req ->
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(req.track.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val status = when (req.status) {
-                            PartyRequestStatus.PENDING -> "menunggu"
-                            PartyRequestStatus.ACCEPTED -> "disetujui"
-                            PartyRequestStatus.REJECTED -> "ditolak"
+            if (showFirebase) {
+                if (firebaseRequests.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Daftar request", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                firebaseRequests.takeLast(20).asReversed().forEach { req ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(req.title.ifBlank { req.videoId }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val sub = listOfNotNull(req.artist.takeIf { it.isNotBlank() }, req.requestedByName.takeIf { it.isNotBlank() }).joinToString(" · ")
+                            Text(if (sub.isBlank()) "request" else "$sub · ${req.votes} vote", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text("${req.requestedBy} · $status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { scope.launch { firebaseParty?.voteSongRequest(roomCode, req.id, 1) } }) { Text("+1") }
+                        if (isHost) {
+                            TextButton(onClick = { ListenTogether.queueAdd(listOf(PartyTrack(videoId = req.videoId, title = req.title, artist = req.artist, thumbnailUrl = req.thumbnailUrl.ifBlank { null }))) }) { Text("Setuju") }
+                        }
                     }
-                    if (isHost && req.status == PartyRequestStatus.PENDING) {
-                        TextButton(onClick = {
-                            val idx = requests.indexOfFirst { it.id == req.id }
-                            if (idx >= 0) {
-                                requests[idx] = req.copy(status = PartyRequestStatus.ACCEPTED)
-                                ListenTogether.queueAdd(listOf(req.track))
+                }
+            } else {
+                if (requests.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Daftar request", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                requests.takeLast(20).asReversed().forEach { req ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(req.track.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val status = when (req.status) {
+                                PartyRequestStatus.PENDING -> "menunggu"
+                                PartyRequestStatus.ACCEPTED -> "disetujui"
+                                PartyRequestStatus.REJECTED -> "ditolak"
                             }
-                        }) { Text("Setuju") }
-                        TextButton(onClick = {
-                            val idx = requests.indexOfFirst { it.id == req.id }
-                            if (idx >= 0) requests[idx] = req.copy(status = PartyRequestStatus.REJECTED)
-                        }) { Text("Tolak") }
+                            Text("${req.requestedBy} · $status", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (isHost && req.status == PartyRequestStatus.PENDING) {
+                            TextButton(onClick = {
+                                val idx = requests.indexOfFirst { it.id == req.id }
+                                if (idx >= 0) {
+                                    requests[idx] = req.copy(status = PartyRequestStatus.ACCEPTED)
+                                    ListenTogether.queueAdd(listOf(req.track))
+                                }
+                            }) { Text("Setuju") }
+                            TextButton(onClick = {
+                                val idx = requests.indexOfFirst { it.id == req.id }
+                                if (idx >= 0) requests[idx] = req.copy(status = PartyRequestStatus.REJECTED)
+                            }) { Text("Tolak") }
+                        }
                     }
                 }
             }
@@ -308,7 +419,11 @@ private fun RequestsPanel(
 }
 
 @Composable
-internal fun BlindTestPanel(reduceAnimation: Boolean) {
+internal fun BlindTestPanel(
+    state: ListenTogether.State,
+    reduceAnimation: Boolean,
+    firebaseParty: FirebasePartyRepository?,
+) {
     var stage by rememberSaveable { mutableStateOf("setup") }
     var playerCount by rememberSaveable { mutableIntStateOf(2) }
     var players by remember { mutableStateOf(List(2) { i -> BlindTestPlayer(name = "Pemain ${i + 1}") }) }
@@ -319,10 +434,95 @@ internal fun BlindTestPanel(reduceAnimation: Boolean) {
     var guessed by remember { mutableStateOf(false) }
     var winner by remember { mutableStateOf<BlindTestPlayer?>(null) }
     val scope = rememberCoroutineScope()
+    val roomCode = state.code.orEmpty()
+    val isHost = state.you?.isHost == true
+    var remoteBlind by remember { mutableStateOf<PartyBlindTestState?>(null) }
+    var blindConnected by remember { mutableStateOf(false) }
+    var localAnswer by remember { mutableStateOf<String?>(null) }
 
-    SettingsGroup(header = "Blind Test (lokal)", footer = "Mode pass-and-play satu perangkat. Host pilih paket soal dari antrian/lagu saat ini. Sinkron server party belum didukung.") {
+    LaunchedEffect(remoteBlind?.videoId, remoteBlind?.endsAtMs, remoteBlind?.active) {
+        localAnswer = null
+    }
+
+    LaunchedEffect(roomCode, firebaseParty) {
+        if (roomCode.isBlank() || firebaseParty == null) {
+            remoteBlind = null
+            blindConnected = false
+            return@LaunchedEffect
+        }
+        firebaseParty.observeBlindTest(roomCode)
+            .catch { blindConnected = false }
+            .collect {
+                blindConnected = true
+                remoteBlind = it
+            }
+    }
+
+    val showRemote = roomCode.isNotBlank() && blindConnected && firebaseParty != null
+    val footer = when {
+        roomCode.isBlank() -> "Mode pass-and-play satu perangkat. Host pilih paket soal dari antrian/lagu saat ini."
+        showRemote && isHost -> "Host mem-publish blind test ke Firebase. Peserta melihat soal yang sama."
+        showRemote -> "Blind test sinkron Firebase. Jawaban peserta tetap lokal di perangkat."
+        else -> "Firebase belum tersambung, memakai mode lokal."
+    }
+
+    SettingsGroup(header = if (showRemote) "Blind Test" else "Blind Test (lokal)", footer = footer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (stage) {
+            if (showRemote) {
+                val blind = remoteBlind
+                if (blind == null || !blind.active) {
+                    Text("Belum ada blind test aktif.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isHost) {
+                        Button(onClick = {
+                            val pool = buildBlindTestPool()
+                            val q = pool.firstOrNull() ?: return@Button
+                            val options = (pool.map { it.track.title }.filter { it.isNotBlank() }.shuffled().take(4).ifEmpty { listOf(q.track.title) }).distinct().shuffled()
+                            scope.launch {
+                                firebaseParty?.publishBlindTest(
+                                    roomCode,
+                                    PartyBlindTestState(
+                                        active = true,
+                                        videoId = q.track.videoId,
+                                        title = q.track.title,
+                                        artist = q.track.artist,
+                                        options = options,
+                                        answer = q.track.title,
+                                        endsAtMs = System.currentTimeMillis() + 30000L,
+                                    ),
+                                )
+                            }
+                            localAnswer = null
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Mulai Blind Test") }
+                    }
+                } else {
+                    Text("Tebak judul lagunya", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Artis: ${blind.artist.ifBlank { "?" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val options = blind.options.ifEmpty { listOfNotNull(blind.answer.takeIf { it.isNotBlank() }) }
+                    options.forEach { option ->
+                        OutlinedButton(onClick = { if (localAnswer == null) localAnswer = option }, modifier = Modifier.fillMaxWidth(), enabled = localAnswer == null) {
+                            Text(option, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    localAnswer?.let { picked ->
+                        val correct = picked == blind.answer
+                        Text(if (correct) "Benar! Jawabannya: ${blind.answer}" else "Belum tepat. Jawaban: ${blind.answer}", style = MaterialTheme.typography.bodyMedium, color = if (correct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    }
+                    if (isHost) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                val pool = buildBlindTestPool().shuffled()
+                                val q = pool.firstOrNull() ?: return@TextButton
+                                val options = (pool.map { it.track.title }.filter { it.isNotBlank() }.shuffled().take(4).ifEmpty { listOf(q.track.title) }).distinct().shuffled()
+                                scope.launch {
+                                    firebaseParty?.publishBlindTest(roomCode, PartyBlindTestState(active = true, videoId = q.track.videoId, title = q.track.title, artist = q.track.artist, options = options, answer = q.track.title, endsAtMs = System.currentTimeMillis() + 30000L))
+                                }
+                                localAnswer = null
+                            }) { Text("Soal Berikutnya") }
+                            TextButton(onClick = { scope.launch { firebaseParty?.publishBlindTest(roomCode, PartyBlindTestState(active = false)) }; localAnswer = null }) { Text("Akhiri") }
+                        }
+                    }
+                }
+            } else when (stage) {
                 "setup" -> {
                     Text("2-8 pemain menebak intro lagu. Skor + kecepatan, potongan makin panjang tiap ronde.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically) {

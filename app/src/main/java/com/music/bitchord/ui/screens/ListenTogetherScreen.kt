@@ -103,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.listentogether.JamInviteLink
+import com.music.bitchord.data.firebase.FirebasePartyRepository
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
@@ -173,6 +174,7 @@ fun ListenTogetherScreen(
     val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
     val activity by ListenTogether.activity.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val firebaseParty = remember { runCatching { FirebasePartyRepository() }.getOrNull() }
 
     var codeInput by remember(inviteCode) { mutableStateOf(inviteCode.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -260,6 +262,13 @@ fun ListenTogetherScreen(
     // the screen is looked at — rather than on every cold start — is what keeps
     // a feature nobody is currently using off the radio.
     LaunchedEffect(Unit) { ListenTogether.ensureConnected() }
+    LaunchedEffect(state.inParty, state.code) {
+        val code = state.code
+        if (state.inParty && !code.isNullOrBlank()) {
+            firebaseParty?.joinRoom(code, state.you?.displayName?.ifBlank { nickname }.orEmpty().ifBlank { "Kamu" }, ListenTogether.myAvatarUrl().orEmpty())
+        }
+    }
+
     DisposableEffect(Unit) {
         ListenTogether.setScreenActive(true)
         onDispose {
@@ -464,6 +473,7 @@ fun ListenTogetherScreen(
                             busy = false
                             if (problem == null) {
                                 codeInput = ""
+                                firebaseParty?.joinRoom(open.preview.code, nickname.ifBlank { "Kamu" }, ListenTogether.myAvatarUrl().orEmpty())
                                 sheet = null
                             }
                         }
@@ -530,13 +540,19 @@ fun ListenTogetherScreen(
                     onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
                     onShare = { sheet = PartySheet.Invite },
                     onShareLink = shareInvite,
-                    onLeave = { scope.launch { ListenTogether.leaveParty() } },
+                    onLeave = {
+                        val code = state.code
+                        scope.launch {
+                            if (!code.isNullOrBlank()) firebaseParty?.leaveRoom(code)
+                            ListenTogether.leaveParty()
+                        }
+                    },
                     onSetCapacity = ListenTogether::setMaxMembers,
                     onSetHostOnlyControl = ListenTogether::setHostOnlyControl,
                     onKick = ListenTogether::kick,
                 )
-                PartyRoomTabs(state = state, reduceAnimation = reduceAnimation, onSearchSongs = onSearchSongs)
-                BlindTestPanel(reduceAnimation = reduceAnimation)
+                PartyRoomTabs(state = state, reduceAnimation = reduceAnimation, onSearchSongs = onSearchSongs, firebaseParty = firebaseParty)
+                BlindTestPanel(state = state, reduceAnimation = reduceAnimation, firebaseParty = firebaseParty)
                 PartyActivityList(activity)
             }
         }
