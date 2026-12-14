@@ -1,8 +1,9 @@
 {
-  "_instructions": "Naikkan versionCode setiap kali build baru dibagikan (lebih besar dari versionCode APK yang sudah terpasang). apkUrl boleh dikosongkan; aplikasi lalu mengarah ke halaman build. versionCode 0 berarti tidak ada update.",
-  "versionCode": 0,
-  "versionName": "",
-  "apkUrl": "",
-  "releaseUrl": "https://github.com/zeen112/Auva/actions/workflows/android.yml",
-  "notes": ""
+  "versionName": "1.19.0",
+  "versionCode": 1797250300,
+  "releaseUrl": "https://github.com/zeen112/Auva-hybrid/releases/tag/v1.19.0",
+  "apkUrl": "https://github.com/zeen112/Auva-hybrid/releases/download/v1.19.0/Auva-1.19.0_arm64-v8a.apk",
+  "apkSha256": "d5c62158e3ef7f7250b57626e851db96859a0ffa06148fb3d30be7d020c266a1",
+  "apkSize": 58668318,
+  "notes": "Tab Video di Perpustakaan bergaya YouTube dengan feed video reguler."
 }
