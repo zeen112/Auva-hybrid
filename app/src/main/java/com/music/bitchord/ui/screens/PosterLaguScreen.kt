@@ -233,6 +233,8 @@ fun PosterLaguScreen(
         if (uri != null) {
             videoUri = uri
             photoUri = null
+            autoCutoutPending = true
+            state = state.copy(background = BackgroundMode.ORIGINAL)
         }
     }
 
@@ -256,9 +258,9 @@ fun PosterLaguScreen(
     val artwork = loaded?.copy(state = state)
     LaunchedEffect(loaded, autoCutoutPending) {
         val art = loaded
-        if (autoCutoutPending && art != null && art.photo != null) {
+        if (autoCutoutPending && art != null) {
             autoCutoutPending = false
-            if (art.person != null && state.background == BackgroundMode.ORIGINAL) {
+            if (art.photo != null && art.person != null && state.background == BackgroundMode.ORIGINAL) {
                 state = state.copy(background = BackgroundMode.BLURRED_COVER)
             }
         }
@@ -702,6 +704,28 @@ fun PosterLaguScreen(
                     )
                     Text(
                         text = "Menyimpan ${(saveProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = androidx.compose.ui.graphics.Color.White,
+                    )
+                }
+            } else if (autoCutoutPending) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = androidx.compose.ui.graphics.Color.White,
+                    )
+                    Text(
+                        text = "Memotong objek…",
                         style = MaterialTheme.typography.labelSmall,
                         color = androidx.compose.ui.graphics.Color.White,
                     )

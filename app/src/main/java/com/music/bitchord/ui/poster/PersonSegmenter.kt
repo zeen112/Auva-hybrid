@@ -53,7 +53,7 @@ object PersonSegmenter {
         if (cacheKey != null) {
             synchronized(cache) { cache[cacheKey]?.let { return it } }
         }
-        val cut = withContext(Dispatchers.Default) {
+        val cut = withContext(Dispatchers.IO) {
             // People first: ML Kit's segmenter is built for a person and
             // keeps what they wear or carry, so accessories travel with the
             // cutout. U2NetP stays as the general-subject fallback.
@@ -139,6 +139,7 @@ object PersonSegmenter {
             } finally {
                 tensor.close()
             } ?: run {
+                if (resized !== inferSource) resized.recycle()
                 if (inferSource !== photo) inferSource.recycle()
                 return null
             }
@@ -156,10 +157,12 @@ object PersonSegmenter {
             val coverage = kept.toFloat() / cleanMask.size
             android.util.Log.d("AuvaPoster", "subject mask coverage=$coverage")
             if (coverage > 0.985f || coverage < 0.005f) {
+                if (resized !== inferSource) resized.recycle()
                 if (inferSource !== photo) inferSource.recycle()
                 return null
             }
             val cut = applyMask(photo, cleanMask, RESOLUTION, RESOLUTION)
+            if (resized !== inferSource) resized.recycle()
             if (inferSource !== photo) inferSource.recycle()
             return cut
         } finally {
@@ -180,8 +183,21 @@ object PersonSegmenter {
             .enableRawSizeMask()
             .build()
         val segmenter = Segmentation.getClient(options)
+        var work: Bitmap? = null
         try {
-            val result = Tasks.await(segmenter.process(InputImage.fromBitmap(photo, 0)))
+            val inferSource = if (maxOf(photo.width, photo.height) > MAX_INFER_SIDE) {
+                val scale = MAX_INFER_SIDE.toFloat() / maxOf(photo.width, photo.height)
+                Bitmap.createScaledBitmap(
+                    photo,
+                    (photo.width * scale).toInt().coerceAtLeast(1),
+                    (photo.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                photo
+            }
+            work = inferSource
+            val result = Tasks.await(segmenter.process(InputImage.fromBitmap(inferSource, 0)))
             // The mask is a ByteBuffer of floats: remaining() counts bytes,
             // so it has to be viewed as a FloatBuffer first or the mask
             // reads a quarter of its length and is always rejected.
@@ -207,6 +223,7 @@ object PersonSegmenter {
             if (coverage > 0.985f || coverage < 0.005f) return null
             return applyMask(photo, clean, maskWidth, maskHeight)
         } finally {
+            if (work != null && work !== photo) work.recycle()
             segmenter.close()
         }
     }
@@ -239,12 +256,13 @@ object PersonSegmenter {
         val binary = BooleanArray(blurred.size) { Color.red(blurred[it]) >= threshold }
         keepLargestComponent(binary, width, height)
         fillSmallHoles(binary, width, height)
+        dilateBinary(binary, width, height)
         val out = IntArray(mask.size)
         for (i in out.indices) {
             val a = if (binary[i]) 255 else 0
             out[i] = Color.rgb(a, a, a)
         }
-        return blurMask(out, width, height)
+        return featherEdge(blurMask(out, width, height), width, height)
     }
 
     private fun adaptiveThreshold(mask: IntArray): Int {
@@ -404,6 +422,43 @@ object PersonSegmenter {
         for (i in binary.indices) {
             if (!binary[i] && !visited[i]) binary[i] = true
         }
+    }
+
+    private fun dilateBinary(binary: BooleanArray, width: Int, height: Int) {
+        val src = binary.copyOf()
+        val radius = 1
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val idx = y * width + x
+                if (src[idx]) continue
+                var near = false
+                loop@ for (dy in -radius..radius) {
+                    val yy = y + dy
+                    if (yy < 0 || yy >= height) continue
+                    for (dx in -radius..radius) {
+                        val xx = x + dx
+                        if (xx < 0 || xx >= width) continue
+                        if (src[yy * width + xx]) {
+                            near = true
+                            break@loop
+                        }
+                    }
+                }
+                if (near) binary[idx] = true
+            }
+        }
+    }
+
+    private fun featherEdge(mask: IntArray, width: Int, height: Int): IntArray {
+        val blurred = blurMask(mask, width, height)
+        val out = IntArray(mask.size)
+        for (i in mask.indices) {
+            val center = Color.red(mask[i])
+            val soft = Color.red(blurred[i])
+            val a = ((center * 0.7f) + (soft * 0.3f)).roundToInt().coerceIn(0, 255)
+            out[i] = Color.rgb(a, a, a)
+        }
+        return out
     }
 
     /** Min-max normalises the saliency output to 0..255 alpha values. */

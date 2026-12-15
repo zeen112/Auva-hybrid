@@ -811,8 +811,7 @@ internal fun PlayerActionRow(
         // the row — the capsule's own animation included — on every one.
         val compactness = animateFloatAsState(
             targetValue = if (compact) 1f else 0f,
-            // In step with the capsule's own width change.
-            animationSpec = tween(220),
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 500f),
             label = "actionRowCompact",
         )
         Box(

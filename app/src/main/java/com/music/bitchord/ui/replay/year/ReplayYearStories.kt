@@ -209,10 +209,15 @@ fun ReplayYearStories(
         goTo(index + if (ahead) 1 else -1)
     }
 
-    LaunchedEffect(index, held, paused, hidden, ready) {
+    LaunchedEffect(index, held, paused, hidden, ready, reduceMotion) {
         if (!ready || held || paused || hidden) return@LaunchedEffect
         val remaining = ((1f - progress) * PAGE_MS).toInt().coerceAtLeast(0)
-        animate(progress, 1f, animationSpec = tween(remaining, easing = LinearEasing)) { value, _ -> progress = value }
+        if (reduceMotion) {
+            kotlinx.coroutines.delay(remaining.toLong())
+            progress = 1f
+        } else {
+            animate(progress, 1f, animationSpec = tween(remaining, easing = LinearEasing)) { value, _ -> progress = value }
+        }
         // The last card waits out its time and then closes, as the Replay story does.
         if (index == slides.lastIndex) onClose() else goTo(index + 1)
     }
@@ -284,36 +289,38 @@ fun ReplayYearStories(
                     }
                 }
 
-                YearChrome(
-                    year = year.year,
-                    count = slides.size,
-                    current = index,
-                    progress = { progress },
-                    muted = muted,
-                    onMute = {
-                        muted = !muted
-                        writeMuted(context, muted)
-                    },
-                    onClose = onClose,
-                )
+                Box(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
+                    YearChrome(
+                        year = year.year,
+                        count = slides.size,
+                        current = index,
+                        progress = { progress },
+                        muted = muted,
+                        onMute = {
+                            muted = !muted
+                            writeMuted(context, muted)
+                        },
+                        onClose = onClose,
+                    )
 
-                if (ready) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 20.dp, bottom = 18.dp)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .clickable { onShare(slide) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.IosShare,
-                            contentDescription = stringResource(R.string.share_my_replay),
-                            tint = Color.White,
-                            modifier = Modifier.size(AuvaIconSize.Medium),
-                        )
+                    if (ready) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 20.dp, bottom = 18.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .clickable { onShare(slide) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.IosShare,
+                                contentDescription = stringResource(R.string.share_my_replay),
+                                tint = Color.White,
+                                modifier = Modifier.size(AuvaIconSize.Medium),
+                            )
+                        }
                     }
                 }
             }

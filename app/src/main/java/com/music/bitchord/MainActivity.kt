@@ -458,6 +458,10 @@ class MainActivity : AppCompatActivity() {
         PlaylistShareLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
+        if (intent?.action == com.music.bitchord.data.AppUpdateChecker.ACTION_SHOW_UPDATE) {
+            com.music.bitchord.data.AppUpdateChecker.showDialogRequest.value = true
+            intent.action = null
+        }
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -566,6 +570,10 @@ class MainActivity : AppCompatActivity() {
         JamInviteLink.consume(intent)
         PlaylistShareLink.consume(intent)
         MusicLink.consume(intent)
+        if (intent.action == com.music.bitchord.data.AppUpdateChecker.ACTION_SHOW_UPDATE) {
+            com.music.bitchord.data.AppUpdateChecker.showDialogRequest.value = true
+            intent.action = null
+        }
     }
 
     override fun onStart() {
@@ -1057,6 +1065,7 @@ private fun BitChordApp(
     var updateDialogShown by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
+    val updateDialogRequested by AppUpdateChecker.showDialogRequest.collectAsStateWithLifecycle()
 
     /**
      * The single gate both surfaces read, so the icon can't announce the update
@@ -2999,17 +3008,27 @@ private fun BitChordApp(
         )
 
         LaunchedEffect(updateNotice) {
-            if (updateNotice != null && !updateDialogShown) {
+            val notice = updateNotice
+            if (notice != null && !updateDialogShown) {
                 updateDialogShown = true
                 showUpdateDialog = true
+            } else if (notice == null) {
+                showUpdateDialog = false
             }
         }
 
-        // Auto-update: as soon as an update carrying an APK shows up, fetch it
+        LaunchedEffect(updateDialogRequested, updateNotice) {
+            if (updateDialogRequested && updateNotice != null) {
+                showUpdateDialog = true
+                AppUpdateChecker.showDialogRequest.value = false
+            }
+        }
+
+        // Auto-download: as soon as an update carrying an APK shows up, fetch it
         // quietly in the background so the dialog is already at "Pasang" when
         // opened. Installing still needs one tap, because Android's installer
         // always asks the user first.
-        LaunchedEffect(updateNotice) {
+        LaunchedEffect(updateNotice, updateNotice?.apkUrl) {
             val update = updateNotice
             if (update != null &&
                 update.apkUrl != null &&
@@ -3491,7 +3510,7 @@ private fun BitChordApp(
                 version = BuildConfig.VERSION_NAME,
                 onCheckUpdate = {
                     scope.launch {
-                        AppUpdateChecker.check()
+                        AppUpdateChecker.check(context, force = true)
                         if (AppUpdateChecker.available.value != null) {
                             showUpdateDialog = true
                         } else {
@@ -6424,11 +6443,15 @@ private fun BitChordApp(
                     // A download in progress keeps running behind the closed
                     // sheet — only the sheet itself goes away. The top bar's
                     // update icon reopens it onto whatever state it reached.
-                    onDismiss = { showUpdateDialog = false },
+                    onDismiss = {
+                        AppUpdateChecker.dismiss(context, update)
+                        showUpdateDialog = false
+                    },
                     onDownload = {
                         if (update.apkUrl != null) {
                             AppUpdateChecker.startDownload(context)
                         } else {
+                            AppUpdateChecker.dismiss(context, update)
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                             showUpdateDialog = false
                         }
@@ -6438,9 +6461,14 @@ private fun BitChordApp(
                     },
                     onInstall = {
                         val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
-                        ready?.let { AppUpdateChecker.installApk(context, it.file) }
+                        ready?.let {
+                            val file = it.file
+                            AppUpdateChecker.onUpdateHandled(context, update, deleteReadyFile = false)
+                            AppUpdateChecker.installApk(context, file)
+                        }
                     },
                     onOpenReleasePage = {
+                        AppUpdateChecker.dismiss(context, update)
                         AppUpdateChecker.resetDownload()
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                         showUpdateDialog = false
@@ -7258,4 +7286,6 @@ private fun <T> weightedShuffle(pool: List<T>, count: Int, random: kotlin.random
         picked += remaining.removeAt(index)
     }
     return picked
+}
+turn picked
 }

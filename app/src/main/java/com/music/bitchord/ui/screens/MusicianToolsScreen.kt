@@ -10,12 +10,22 @@ import android.media.ToneGenerator
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,13 +38,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Piano
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,19 +76,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.LyricSyncStudioScreen
 import com.music.bitchord.ui.player.stems.StemStudioScreen
 import com.music.bitchord.ui.screens.chords.CommunityChordsScreen
 import com.music.bitchord.ui.screens.social.TasteMatchScreen
+import com.music.bitchord.ui.screens.tools.GlassPanel
+import com.music.bitchord.ui.screens.tools.GlassPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -76,18 +108,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private enum class ToolTab(val label: String) {
-    TUNER("Tuner"),
-    METRONOME("Metronom"),
-    CHORD("Chord"),
-    CIRCLE("Circle of fifths"),
-    PRACTICE("Latihan"),
-    SETLIST("Setlist"),
-    LIBRARY("Pustaka"),
-    LYRIC_SYNC("Sinkron lirik"),
-    STEM("Stem"),
-    TASTE("Selera"),
-    COMMUNITY_CHORDS("Chord komunitas"),
+private enum class ToolTab(val label: String, val icon: ImageVector) {
+    TUNER("Tuner", Icons.Rounded.GraphicEq),
+    METRONOME("Metronom", Icons.Rounded.Speed),
+    CHORD("Chord", Icons.Rounded.Piano),
+    CIRCLE("Circle of fifths", Icons.Rounded.MusicNote),
+    PRACTICE("Latihan", Icons.Rounded.Loop),
+    SETLIST("Setlist", Icons.Rounded.PlaylistPlay),
+    LIBRARY("Pustaka", Icons.Rounded.LibraryMusic),
+    LYRIC_SYNC("Sinkron lirik", Icons.Rounded.Lyrics),
+    STEM("Stem", Icons.Rounded.Waves),
+    TASTE("Selera", Icons.Rounded.AutoAwesome),
+    COMMUNITY_CHORDS("Chord komunitas", Icons.Rounded.Tune),
 }
 
 private val NoteNames = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -121,6 +153,7 @@ fun MusicianToolsScreen(
     onPlaySong: (String) -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(ToolTab.TUNER) }
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val libraryDoctorState = rememberLibraryDoctorState()
     val selfScrolling = tab == ToolTab.LYRIC_SYNC || tab == ToolTab.STEM ||
         tab == ToolTab.TASTE || tab == ToolTab.COMMUNITY_CHORDS
@@ -129,20 +162,58 @@ fun MusicianToolsScreen(
             .fillMaxSize()
             .then(if (selfScrolling) Modifier else Modifier.verticalScroll(rememberScrollState()))
             .padding(contentPadding)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
-        Text(
-            text = "Kotak perkakas musisi",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Tuner, metronom, pencari chord, dan circle of fifths — semuanya offline.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        GlassPanel(shape = RoundedCornerShape(32.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                Color.Transparent,
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.10f),
+                            ),
+                        ),
+                    )
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Perkakas Musisi",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Tuner, metronom, chord, sampai mode panggung — rapi dalam satu tempat.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (currentSong != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                            Text(
+                                text = "${currentSong.title} · ${currentSong.artist}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier
@@ -151,78 +222,71 @@ fun MusicianToolsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolTab.entries.forEach { option ->
-                val selected = option == tab
-                Box(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                        )
-                        .clickable { tab = option }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                GlassPill(
+                    label = option.label,
+                    icon = option.icon,
+                    selected = option == tab,
+                    reduceAnimation = reduceAnimation,
+                    onClick = { tab = option },
+                )
             }
         }
-        Spacer(Modifier.height(16.dp))
-        when (tab) {
-            ToolTab.TUNER -> TunerTool()
-            ToolTab.METRONOME -> MetronomeTool()
-            ToolTab.CHORD -> ChordFinderTool()
-            ToolTab.CIRCLE -> CircleOfFifthsTool()
-            ToolTab.PRACTICE -> PracticeLoopTool(
-                song = currentSong,
-                positionMs = positionMs,
-                isPlaying = isPlaying,
-                onSeek = onSeek,
-                onTogglePlay = onTogglePlay,
-                lyrics = lyrics,
-            )
-            ToolTab.SETLIST -> SetlistTool(
-                currentSong = currentSong,
-                positionMs = positionMs,
-                durationMs = durationMs,
-                isPlaying = isPlaying,
-                onSeek = onSeek,
-                onTogglePlay = onTogglePlay,
-                lyrics = lyrics,
-                onPlaySong = onPlaySong,
-            )
-            ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
-            ToolTab.LYRIC_SYNC -> Box(Modifier.weight(1f, fill = true)) {
-                LyricSyncStudioScreen(
+        Spacer(Modifier.height(18.dp))
+        val content: @Composable () -> Unit = {
+            when (tab) {
+                ToolTab.TUNER -> TunerTool()
+                ToolTab.METRONOME -> MetronomeTool()
+                ToolTab.CHORD -> ChordFinderTool()
+                ToolTab.CIRCLE -> CircleOfFifthsTool()
+                ToolTab.PRACTICE -> PracticeLoopTool(
+                    song = currentSong,
+                    positionMs = positionMs,
+                    isPlaying = isPlaying,
+                    onSeek = onSeek,
+                    onTogglePlay = onTogglePlay,
+                    lyrics = lyrics,
+                )
+                ToolTab.SETLIST -> SetlistTool(
+                    currentSong = currentSong,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                    onSeek = onSeek,
+                    onTogglePlay = onTogglePlay,
+                    lyrics = lyrics,
+                    onPlaySong = onPlaySong,
+                )
+                ToolTab.LIBRARY -> LibraryDoctorTool(libraryDoctorState)
+                ToolTab.LYRIC_SYNC -> LyricSyncStudioScreen(
                     lines = lyrics.orEmpty(),
                     positionMs = positionMs,
                     onSeek = onSeek,
                     contentPadding = PaddingValues(0.dp),
                 )
-            }
-            ToolTab.STEM -> Box(Modifier.weight(1f, fill = true)) {
-                StemStudioScreen(
+                ToolTab.STEM -> StemStudioScreen(
+                    song = currentSong,
+                    contentPadding = PaddingValues(0.dp),
+                )
+                ToolTab.TASTE -> TasteMatchScreen(
+                    contentPadding = PaddingValues(0.dp),
+                )
+                ToolTab.COMMUNITY_CHORDS -> CommunityChordsScreen(
                     song = currentSong,
                     contentPadding = PaddingValues(0.dp),
                 )
             }
-            ToolTab.TASTE -> Box(Modifier.weight(1f, fill = true)) {
-                TasteMatchScreen(
-                    contentPadding = PaddingValues(0.dp),
-                )
-            }
-            ToolTab.COMMUNITY_CHORDS -> Box(Modifier.weight(1f, fill = true)) {
-                CommunityChordsScreen(
-                    song = currentSong,
-                    contentPadding = PaddingValues(0.dp),
-                )
+        }
+        if (selfScrolling) {
+            Box(Modifier.weight(1f, fill = true)) { content() }
+        } else if (reduceAnimation) {
+            content()
+        } else {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { fadeIn(spring(stiffness = Spring.StiffnessLow)) togetherWith fadeOut(spring(stiffness = Spring.StiffnessLow)) },
+                label = "toolTab",
+            ) { _ ->
+                Column { content() }
             }
         }
         if (!selfScrolling) {
@@ -233,21 +297,51 @@ fun MusicianToolsScreen(
 
 @Composable
 internal fun ToolCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(18.dp)) {
+    GlassPanel(shape = RoundedCornerShape(28.dp)) {
+        Column(Modifier.padding(20.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
             content()
         }
+    }
+}
+
+@Composable
+private fun PressScaleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduceAnimation) 0.97f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "btnScale",
+    )
+    Button(
+        onClick = onClick,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        interactionSource = interaction,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+            contentColor = MaterialTheme.colorScheme.primary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+        ),
+        elevation = null,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        content()
     }
 }
 
@@ -314,19 +408,19 @@ private fun TunerTool() {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = note,
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.displayLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = if (frequency > 0f) "${"%.1f".format(frequency)} Hz" else "Menunggu suara…",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(18.dp))
             CentCue(cents = cents)
-            Spacer(Modifier.height(14.dp))
-            Button(
+            Spacer(Modifier.height(18.dp))
+            PressScaleButton(
                 onClick = {
                     if (running) {
                         running = false
@@ -349,39 +443,42 @@ private fun TunerTool() {
 @Composable
 private fun CentCue(cents: Int) {
     val inTune = abs(cents) <= 5
-    Box(
+    val indicator = if (inTune) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary
+    val fraction = ((cents.coerceIn(-50, 50) + 50) / 100f)
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(MaterialTheme.colorScheme.surface),
+            .height(16.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Box(
-                Modifier
-                    .width(2.dp)
-                    .height(10.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
-            )
-        }
+        val x = maxWidth * fraction - 8.dp
         Box(
             Modifier
                 .align(Alignment.Center)
-                .padding(start = ((cents.coerceIn(-50, 50) + 50) * 2).dp)
-                .size(10.dp)
-                .clip(RoundedCornerShape(50))
-                .background(if (inTune) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary),
+                .width(2.dp)
+                .height(16.dp)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
+        )
+        Box(
+            Modifier
+                .padding(start = if (x < 0.dp) 0.dp else x)
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(indicator),
         )
     }
-    Spacer(Modifier.height(4.dp))
+    Spacer(Modifier.height(8.dp))
     Text(
         text = when {
-            cents == 0 -> "Pas"
+            inTune && cents == 0 -> "Pas"
+            inTune -> "Hampir pas ($cents sen)"
             cents > 0 -> "+$cents sen (terlalu tinggi)"
             else -> "$cents sen (terlalu rendah)"
         },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = if (inTune) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (inTune) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -414,42 +511,43 @@ private fun MetronomeTool() {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = "$bpm BPM",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Slider(
                 value = bpm.toFloat(),
                 onValueChange = { bpm = it.roundToInt().coerceIn(40, 220) },
                 valueRange = 40f..220f,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                ),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ketukan per bar", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                Button(onClick = { beats = (beats - 1).coerceAtLeast(2) }) { Text("−") }
+                PressScaleButton(onClick = { beats = (beats - 1).coerceAtLeast(2) }) { Text("−") }
                 Text(
                     text = "$beats",
-                    modifier = Modifier.width(36.dp),
+                    modifier = Modifier.width(40.dp),
                     textAlign = TextAlign.Center,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Button(onClick = { beats = (beats + 1).coerceAtMost(12) }) { Text("+") }
+                PressScaleButton(onClick = { beats = (beats + 1).coerceAtMost(12) }) { Text("+") }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { running = !running },
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (running) "Berhenti" else "Mulai") }
-                Button(
-                    onClick = {
-                        accent = !accent
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (accent) "Aksen: on" else "Aksen: off") }
+                PressScaleButton(onClick = { running = !running }, modifier = Modifier.weight(1f)) {
+                    Text(if (running) "Berhenti" else "Mulai")
+                }
+                PressScaleButton(onClick = { accent = !accent }, modifier = Modifier.weight(1f)) {
+                    Text(if (accent) "Aksen: on" else "Aksen: off")
+                }
             }
             Spacer(Modifier.height(8.dp))
-            Button(
+            PressScaleButton(
                 onClick = {
                     val now = SystemClock.elapsedRealtime()
                     val next = (taps + now).takeLast(5)
@@ -475,16 +573,16 @@ private fun ChordFinderTool() {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = name,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = tones.sorted().joinToString(" · ") { NoteNames[it] },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -502,7 +600,7 @@ private fun ChordFinderTool() {
                     Chip(option.label, option == quality) { quality = option }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             PianoKeys(tones = tones, root = root)
             Spacer(Modifier.height(16.dp))
             GuitarBoard(tones = tones, root = root)
@@ -512,23 +610,33 @@ private fun ChordFinderTool() {
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduceAnimation) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "chipScale",
+    )
     Box(
         modifier = Modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .height(36.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surface,
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -540,30 +648,32 @@ private fun PianoKeys(tones: Set<Int>, root: Int) {
     val active = MaterialTheme.colorScheme.primary
     val rootColor = MaterialTheme.colorScheme.tertiary
     val line = MaterialTheme.colorScheme.onSurface
-    val idle = MaterialTheme.colorScheme.surface
+    val idle = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(96.dp)
-            .clip(RoundedCornerShape(12.dp)),
+            .height(104.dp)
+            .clip(RoundedCornerShape(16.dp)),
     ) {
         val whiteWidth = size.width / white.size
         white.forEachIndexed { index, pitch ->
             val inTone = pitch in tones
-            drawRect(
+            drawRoundRect(
                 color = when {
-                    pitch == root -> rootColor
-                    inTone -> active
+                    pitch == root -> rootColor.copy(alpha = 0.85f)
+                    inTone -> active.copy(alpha = 0.75f)
                     else -> idle
                 },
-                topLeft = Offset(index * whiteWidth, 0f),
-                size = Size(whiteWidth - 2f, size.height),
+                topLeft = Offset(index * whiteWidth + 1f, 0f),
+                size = Size(whiteWidth - 3f, size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
             )
-            drawRect(
-                color = line.copy(alpha = 0.25f),
+            drawRoundRect(
+                color = line.copy(alpha = 0.14f),
                 topLeft = Offset(index * whiteWidth, 0f),
                 size = Size(whiteWidth, size.height),
-                style = Stroke(width = 2f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f),
+                style = Stroke(width = 1.5f),
             )
         }
         val blackWidth = whiteWidth * 0.62f
@@ -576,14 +686,15 @@ private fun PianoKeys(tones: Set<Int>, root: Int) {
                 else -> 5
             }
             val x = (after + 1) * whiteWidth - blackWidth / 2f
-            drawRect(
+            drawRoundRect(
                 color = when {
                     pitch == root -> rootColor
                     pitch in tones -> active
-                    else -> line
+                    else -> line.copy(alpha = 0.82f)
                 },
                 topLeft = Offset(x, 0f),
-                size = Size(blackWidth, size.height * 0.6f),
+                size = Size(blackWidth, size.height * 0.62f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
             )
         }
     }
@@ -598,7 +709,7 @@ private fun GuitarBoard(tones: Set<Int>, root: Int) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(150.dp),
+            .height(156.dp),
     ) {
         val left = 18.dp.toPx()
         val top = 14.dp.toPx()
@@ -608,12 +719,12 @@ private fun GuitarBoard(tones: Set<Int>, root: Int) {
         val fretGap = (right - left) / 12f
         for (string in 0 until 6) {
             val y = top + stringGap * string
-            drawLine(line.copy(alpha = 0.5f), Offset(left, y), Offset(right, y), strokeWidth = 2f)
+            drawLine(line.copy(alpha = 0.45f), Offset(left, y), Offset(right, y), strokeWidth = 2f)
         }
         for (fret in 0..12) {
             val x = left + fretGap * fret
             drawLine(
-                line.copy(alpha = if (fret == 0) 0.9f else 0.35f),
+                line.copy(alpha = if (fret == 0) 0.9f else 0.22f),
                 Offset(x, top),
                 Offset(x, bottom),
                 strokeWidth = if (fret == 0) 4f else 1.5f,
@@ -627,7 +738,7 @@ private fun GuitarBoard(tones: Set<Int>, root: Int) {
                 val y = top + stringGap * string
                 drawCircle(
                     color = if (pitch == root) rootColor else active,
-                    radius = 6.dp.toPx(),
+                    radius = 7.dp.toPx(),
                     center = Offset(x, y),
                 )
             }
@@ -644,8 +755,9 @@ private fun CircleOfFifthsTool() {
     val subdominant = order[(selected + 11) % 12]
     val dominant = order[(selected + 1) % 12]
     val accent = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.surface
+    val idle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val line = MaterialTheme.colorScheme.onSurfaceVariant
+    val centerFill = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
 
     ToolCard("Circle of fifths") {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -661,7 +773,7 @@ private fun CircleOfFifthsTool() {
                     for (index in 0 until 12) {
                         val start = -90f + index * 30f
                         drawArc(
-                            color = if (index == selected) accent else idle,
+                            color = if (index == selected) accent.copy(alpha = 0.78f) else idle,
                             startAngle = start + 1.5f,
                             sweepAngle = 27f,
                             useCenter = true,
@@ -669,7 +781,7 @@ private fun CircleOfFifthsTool() {
                             size = Size(radius * 2f, radius * 2f),
                         )
                         drawArc(
-                            color = line.copy(alpha = 0.25f),
+                            color = line.copy(alpha = 0.16f),
                             startAngle = start,
                             sweepAngle = 30f,
                             useCenter = true,
@@ -678,12 +790,12 @@ private fun CircleOfFifthsTool() {
                             style = Stroke(width = 1.5f),
                         )
                     }
-                    drawCircle(color = idle, radius = radius * 0.56f, center = centre)
-                    drawCircle(color = line.copy(alpha = 0.2f), radius = radius * 0.56f, center = centre, style = Stroke(2f))
+                    drawCircle(color = centerFill, radius = radius * 0.56f, center = centre)
+                    drawCircle(color = line.copy(alpha = 0.14f), radius = radius * 0.56f, center = centre, style = Stroke(2f))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(key, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                    Text(relative + "m", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(key, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(relative + "m", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Row(
@@ -694,14 +806,17 @@ private fun CircleOfFifthsTool() {
                     Chip(label, index == selected) { selected = index }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "I $key · IV $subdominant · V $dominant · vi ${relative}m",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
+            Spacer(Modifier.height(14.dp))
+            GlassPanel(tonal = true, shape = RoundedCornerShape(18.dp)) {
+                Text(
+                    text = "I $key · IV $subdominant · V $dominant · vi ${relative}m",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

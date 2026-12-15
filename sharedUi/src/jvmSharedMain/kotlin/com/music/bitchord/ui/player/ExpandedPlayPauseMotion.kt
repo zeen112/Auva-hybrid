@@ -1,10 +1,8 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -18,9 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.contentDescription
@@ -31,19 +27,19 @@ import kotlin.math.abs
 
 /**
  * Fits to consecutive frames of 60fps.design's Apple Music Play Pause Interaction,
- * not published Apple constants. The visible handoff shrinks and blurs the two
+ * not published Apple constants. The visible handoff shrinks and crossfades the two
  * silhouettes; it does not expose a triangle split into two sharp polygons.
  * Keep the older shared morph unchanged for mini-player/navigation-bar callers.
  */
 private object ExpandedPlayPauseSpec {
-    const val Damping = 0.68f
-    const val Stiffness = 170f
+    const val Damping = 0.72f
+    const val Stiffness = 420f
     const val Threshold = 0.0001f
     const val MinimumScale = 0.35f
     const val MaximumScale = 1.08f
-    const val BlurFraction = 0.16f
-    const val PressScale = 0.90f
-    const val PressMs = 100
+    const val PressScale = 0.92f
+    const val PressStiffness = 900f
+    const val PressDamping = 0.88f
     const val CircleHoldMs = 85
     const val CircleRemaining = 0.20f
 }
@@ -55,10 +51,6 @@ internal fun expandedSymbolAlpha(weight: Float): Float {
     val w = weight.coerceIn(0f, 1f)
     return w * w * (3f - 2f * w)
 }
-
-/** Fraction of the unchanged icon slot, before the symbol's inner scale transform. */
-internal fun expandedSymbolBlur(weight: Float): Float =
-    ExpandedPlayPauseSpec.BlurFraction * (1f - weight.coerceIn(0f, 1f))
 
 internal class ExpandedPlayPauseMotion(
     private val playing: State<Boolean>,
@@ -138,16 +130,19 @@ internal fun ExpandedPlayPauseGlyph(
     modifier: Modifier = Modifier,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale = animateFloatAsState(
+    val pressScale by animateFloatAsState(
         targetValue = if (pressed && motion.animates()) ExpandedPlayPauseSpec.PressScale else 1f,
-        animationSpec = tween(ExpandedPlayPauseSpec.PressMs, easing = LinearOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = ExpandedPlayPauseSpec.PressDamping,
+            stiffness = ExpandedPlayPauseSpec.PressStiffness,
+        ),
         label = "expandedPlayPausePress",
     )
     Box(
         modifier = modifier
             .semantics { this.contentDescription = contentDescription }
             .graphicsLayer {
-                val scale = if (motion.animates()) pressScale.value else 1f
+                val scale = if (motion.animates()) pressScale else 1f
                 scaleX = scale
                 scaleY = scale
             },
@@ -163,16 +158,6 @@ internal fun ExpandedPlayPauseGlyph(
                         val p = motion.shownPhase()
                         val weight = if (pause) p else 1f - p
                         alpha = expandedSymbolAlpha(weight)
-                        val radius = size.width * expandedSymbolBlur(weight)
-                        // Blur the scaled silhouette, not the whole player or
-                        // its backdrop. Decal prevents edge-colour smearing.
-                        renderEffect = if (alpha > 0f && radius > 0f) {
-                            BlurEffect(radius, radius, TileMode.Decal)
-                        } else null
-                    }
-                    .graphicsLayer {
-                        val p = motion.shownPhase()
-                        val weight = if (pause) p else 1f - p
                         val scale = expandedSymbolScale(weight)
                         scaleX = scale
                         scaleY = scale

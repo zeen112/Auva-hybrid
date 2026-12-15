@@ -55,8 +55,7 @@ data class ListeningStreak(val current: Int, val longest: Int)
  * A flame that grows with the streak, drawn and animated in Compose — no
  * drawable, no new dependency.
  *
- * The flame itself is two teardrops (an outer body and a lighter inner
- * tongue) flickering on an infinite transition: a slow vertical stretch and
+ * The flame flickers on an infinite transition: a slow vertical stretch and
  * a small sideways sway, both frozen when animation is reduced. The tiers
  * are the story: 1–6 days a small orange flame, 7+ a larger, hotter one,
  * 30+ gold with a glow and rising embers. Embers are a few dots that rise
@@ -134,16 +133,27 @@ fun StreakFlame(
             )
         }
         // A warm pool at the base, then the flame in three depths: body,
-        // inner tongue and a near-white core. The core is what makes it read
-        // as fire rather than a coloured teardrop.
+        // inner tongues and a near-white core.
         drawCircle(
             color = tier.inner.copy(alpha = 0.20f),
             radius = w * 0.30f,
             center = Offset(w * 0.5f, h * 0.90f),
         )
+        val innerGlowAlpha = when {
+            tier.glow -> 0.34f
+            tier.minDays >= 30 -> 0.28f
+            tier.minDays >= 7 -> 0.18f
+            tier.minDays >= 3 -> 0.10f
+            else -> 0.06f
+        }
+        drawCircle(
+            color = tier.inner.copy(alpha = innerGlowAlpha),
+            radius = w * 0.34f,
+            center = Offset(w * 0.52f, h * 0.56f),
+        )
         drawFlame(w, h, 1f, tier.outer)
-        drawFlame(w, h, 0.55f, tier.inner)
-        drawFlame(w, h, 0.26f, Color.White.copy(alpha = 0.85f))
+        drawFlame(w, h, 0.62f, tier.inner)
+        drawFlame(w, h, 0.34f, Color.White.copy(alpha = 0.88f))
         if (!reduceMotion) {
             embers.take(emberCount).forEachIndexed { index, progress ->
                 val p by progress
@@ -159,23 +169,21 @@ fun StreakFlame(
     }
 }
 
-/**
- * A flame teardrop, leaning slightly, with a curled tongue: the tip bends to
- * one side and a notch is cut where the curl folds over, which is the detail
- * that separates fire from a droplet. The notch is only cut on the widest
- * layer; the inner layers stay solid so the core reads bright.
- */
 private fun DrawScope.drawFlame(width: Float, height: Float, scale: Float, color: Color) {
     val w = width * scale
     val h = height * scale
     val ox = (width - w) / 2f
     val oy = height - h
     val path = Path().apply {
-        moveTo(ox + w * 0.44f, oy + h * 0.02f)
-        cubicTo(ox + w * 0.56f, oy + h * 0.20f, ox + w * 0.82f, oy + h * 0.38f, ox + w * 0.88f, oy + h * 0.62f)
-        cubicTo(ox + w * 0.94f, oy + h * 0.86f, ox + w * 0.72f, oy + h * 0.98f, ox + w * 0.50f, oy + h * 0.98f)
-        cubicTo(ox + w * 0.28f, oy + h * 0.98f, ox + w * 0.06f, oy + h * 0.86f, ox + w * 0.12f, oy + h * 0.62f)
-        cubicTo(ox + w * 0.16f, oy + h * 0.38f, ox + w * 0.40f, oy + h * 0.16f, ox + w * 0.44f, oy + h * 0.02f)
+        moveTo(ox + w * 0.50f, oy + h * 0.98f)
+        cubicTo(ox + w * 0.30f, oy + h * 0.98f, ox + w * 0.10f, oy + h * 0.86f, ox + w * 0.14f, oy + h * 0.64f)
+        cubicTo(ox + w * 0.16f, oy + h * 0.50f, ox + w * 0.24f, oy + h * 0.42f, ox + w * 0.22f, oy + h * 0.30f)
+        cubicTo(ox + w * 0.28f, oy + h * 0.34f, ox + w * 0.34f, oy + h * 0.38f, ox + w * 0.36f, oy + h * 0.42f)
+        cubicTo(ox + w * 0.34f, oy + h * 0.30f, ox + w * 0.40f, oy + h * 0.18f, ox + w * 0.52f, oy + h * 0.02f)
+        cubicTo(ox + w * 0.60f, oy + h * 0.16f, ox + w * 0.66f, oy + h * 0.28f, ox + w * 0.64f, oy + h * 0.40f)
+        cubicTo(ox + w * 0.70f, oy + h * 0.34f, ox + w * 0.76f, oy + h * 0.30f, ox + w * 0.80f, oy + h * 0.24f)
+        cubicTo(ox + w * 0.78f, oy + h * 0.38f, ox + w * 0.86f, oy + h * 0.46f, ox + w * 0.86f, oy + h * 0.62f)
+        cubicTo(ox + w * 0.88f, oy + h * 0.84f, ox + w * 0.72f, oy + h * 0.98f, ox + w * 0.50f, oy + h * 0.98f)
         close()
     }
     drawPath(path, color)

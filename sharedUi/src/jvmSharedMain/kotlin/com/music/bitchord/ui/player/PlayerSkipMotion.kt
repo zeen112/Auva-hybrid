@@ -3,9 +3,9 @@ package com.music.bitchord.ui.player
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.isFinished
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -47,7 +47,7 @@ import org.jetbrains.compose.resources.vectorResource
  * its speed. All geometry comes from the existing drawable, never a new triangle.
  */
 private object SkipMotion {
-    const val DurationMs = 600
+    const val DurationMs = 420
     // Give FRONT 210ms: gentler initial acceleration and smaller adjacent-frame
     // changes at every refresh rate, without retiming SURVIVOR or NEW.
     const val FrontGone = 0.35f
@@ -57,12 +57,12 @@ private object SkipMotion {
     const val CircleAlpha = 0.08f
     // A broad, uniform translucent disc; soften only the outer 8% of its radius.
     const val CircleFeatherStart = 0.92f
-    const val CircleInMs = 45
-    const val CircleOutMs = 100
     const val CircleHoldMs = 125
     // A cubic Hermite easing with start slope <= 2 and end slope 1 is monotone.
     const val MaxStartSlope = 2f
     const val MillisPerSecond = 1000f
+    const val CircleStiffness = 900f
+    const val CircleDamping = 0.88f
 }
 
 /** Visual intent only. The owner still calls its original playback action on click. */
@@ -99,33 +99,17 @@ fun rememberPlayerSkipMotion(active: Boolean, reduceMotion: Boolean): PlayerSkip
         val target = motion.targetCycles
         val distance = target - cycles.value
         if (!active || !foreground || reduceMotion) {
-            // Consume hidden/reduced-motion taps with no old clock to replay.
             motion.cycles = AnimationState(target)
         } else if (distance > 0f) {
             val continuing = !cycles.isFinished
-            val velocity = if (continuing && cycles.velocity > 0f) cycles.velocity else {
-                distance * SkipMotion.MillisPerSecond / SkipMotion.DurationMs
-            }
-            // Finish within one tap window, even when several taps coalesce into
-            // one frame. Shorten it if needed to retain velocity without overshoot.
-            val duration = minOf(
-                SkipMotion.DurationMs,
-                (SkipMotion.MaxStartSlope * distance * SkipMotion.MillisPerSecond / velocity)
-                    .toInt(),
-            ).coerceAtLeast(1)
-            val slope = (velocity * duration / (distance * SkipMotion.MillisPerSecond))
-                .coerceIn(0f, SkipMotion.MaxStartSlope)
             cycles.animateTo(
                 targetValue = target,
-                animationSpec = tween(
-                    durationMillis = duration,
-                    easing = Easing { t ->
-                        // Hermite(0, 1, slope, 1). At slope=1 this is exactly linear.
-                        (slope - 1f) * t * t * t + 2f * (1f - slope) * t * t + slope * t
-                    },
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 520f,
+                    visibilityThreshold = 0.0001f,
                 ),
-                // Use the interrupted frame's timestamp, not a fresh frame at
-                // play time zero. The Hermite slope above carries its speed.
+                initialVelocity = if (continuing) cycles.velocity else 0f,
                 sequentialAnimation = continuing,
             )
         }
@@ -300,8 +284,6 @@ internal fun Modifier.playerPressCircle(
     val opacity = remember { Animatable(0f) }
     val hold = remember { Animatable(0f) }
     var consumedTrigger by remember { mutableIntStateOf(trigger) }
-    // Updated lambdas let playback change while the same press response awaits
-    // the morph's first rise, without restarting the circle or its minimum hold.
     val currentSettled by rememberUpdatedState(settled)
     LaunchedEffect(pressed, trigger, foreground, enabled, reduceMotion) {
         val clicked = trigger != consumedTrigger
@@ -309,25 +291,29 @@ internal fun Modifier.playerPressCircle(
         if (!foreground || !enabled || reduceMotion) {
             opacity.snapTo(0f)
         } else if (pressed || clicked || hasMotion()) {
-            opacity.animateTo(1f, tween(SkipMotion.CircleInMs, easing = LinearOutSlowInEasing))
+            opacity.animateTo(
+                1f,
+                spring(dampingRatio = SkipMotion.CircleDamping, stiffness = SkipMotion.CircleStiffness),
+            )
             if (!pressed) {
                 if (minimumHoldMs > 0) {
-                    // An animation-clock hold, not wall-clock delay: duration
-                    // scale zero must collapse the whole response immediately.
                     hold.snapTo(0f)
                     hold.animateTo(1f, tween(minimumHoldMs))
                 }
                 snapshotFlow { currentSettled() }.first { it }
-                opacity.animateTo(0f, tween(SkipMotion.CircleOutMs))
+                opacity.animateTo(
+                    0f,
+                    spring(dampingRatio = SkipMotion.CircleDamping, stiffness = SkipMotion.CircleStiffness),
+                )
             }
         } else {
-            // Cancelled presses never request a conveyor cycle or playback.
-            opacity.animateTo(0f, tween(SkipMotion.CircleOutMs))
+            opacity.animateTo(
+                0f,
+                spring(dampingRatio = SkipMotion.CircleDamping, stiffness = SkipMotion.CircleStiffness),
+            )
         }
     }
     return drawWithCache {
-        // The transport row leaves room for a disc just outside the skip touch
-        // box. Enlarge drawing only, never the glyph, layout, or hit target.
         val circleSize = minOf(diameter.toPx(), glyphSize.toPx() * SkipMotion.CircleDiameter)
         val radius = circleSize / 2f
         val fill = tint.copy(alpha = tint.alpha * SkipMotion.CircleAlpha)

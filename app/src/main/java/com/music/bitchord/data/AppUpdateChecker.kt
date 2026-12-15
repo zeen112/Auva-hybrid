@@ -1,5 +1,9 @@
 package com.music.bitchord.data
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -9,8 +13,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.MainActivity
+import com.music.bitchord.R
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +34,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
@@ -60,6 +71,17 @@ object AppUpdateChecker {
     )
 
     private const val CACHE_SUBDIR = "updates"
+    private const val PREFS = "app_update_checker"
+    private const val KEY_DISMISSED_VERSION = "dismissed_version"
+    private const val KEY_DISMISSED_CODE = "dismissed_code"
+    private const val KEY_LAST_CHECK_MS = "last_check_ms"
+    private const val KEY_CACHED_JSON = "cached_json"
+    private const val KEY_NOTIFIED_VERSION = "notified_version"
+    private const val KEY_NOTIFIED_CODE = "notified_code"
+    private const val CHECK_TTL_MS = 60 * 60 * 1000L
+    private const val NOTIFICATION_CHANNEL_ID = "app_updates"
+    private const val NOTIFICATION_ID = 41021
+    const val ACTION_SHOW_UPDATE = "com.music.bitchord.action.SHOW_UPDATE"
 
     private const val RELEASES_URL =
         "https://api.github.com/repos/zeen112/Auva/releases?per_page=10"
@@ -81,6 +103,14 @@ object AppUpdateChecker {
     val latestTag = MutableStateFlow<String?>(null)
 
     val lastError = MutableStateFlow<String?>(null)
+
+    val showDialogRequest = MutableStateFlow(false)
+
+    private data class CachedResult(
+        val info: UpdateInfo?,
+        val latest: String?,
+        val checkedAtMs: Long,
+    )
 
     /** Where this update's APK download currently stands, for the dialog's progress row. */
     sealed interface DownloadState {
@@ -126,112 +156,152 @@ object AppUpdateChecker {
         job.invokeOnCompletion { if (downloadJob === job) downloadJob = null }
     }
 
-    suspend fun check() = withContext(Dispatchers.IO) {
-        _available.value = null
-        latestTag.value = null
+    suspend fun check(context: Context? = null, force: Boolean = false) = withContext(Dispatchers.IO) {
         lastError.value = null
+        val app = context?.applicationContext
+        if (!force && app != null) {
+            val cached = readCache(app)
+            if (cached != null && SystemClock.elapsedRealtime() - cached.checkedAtMs in 0 until CHECK_TTL_MS) {
+                latestTag.value = cached.latest
+                _available.value = cached.info?.takeUnless { isDismissed(app, it) || !isNewerThanInstalled(it) }
+                return@withContext
+            }
+        }
+
+        var found: UpdateInfo? = null
+        var latest: String? = null
+        var sawReleaseList = false
+        var sawManifest = false
+        var sawSourceVersion = false
+        var hadNetworkError = false
+
         runCatching {
-            // Releases are the only place an APK is publicly downloadable, so
-            // they are read first. `latest` answers 404 while the repo has no
-            // release at all, which the old code treated as "up to date" by
-            // silence; now an absent release falls through to the version
-            // file instead of pretending there is nothing newer.
             val releasesElement = fetchJson(RELEASES_URL)
-            if (releasesElement == null) lastError.value = "Tidak bisa membaca daftar rilis GitHub"
-            val releases = releasesElement?.let { element ->
-                (element as? kotlinx.serialization.json.JsonArray)
+            if (releasesElement == null) {
+                hadNetworkError = true
+            } else {
+                val releases = (releasesElement as? kotlinx.serialization.json.JsonArray)
                     ?.mapNotNull { it as? JsonObject }
                     .orEmpty()
-            }.orEmpty()
-            val parsed = releases
-                .mapNotNull { release ->
-                    val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val version = tag.removePrefix("v")
-                    // A release tag ends in the build's versionCode (see the
-                    // android workflow), so the installed build is compared by
-                    // the same number Android uses rather than by name alone.
-                    val code = Regex("""\.(\d{6,})$""").find(version)
-                        ?.groupValues?.get(1)?.toLongOrNull()
-                    Triple(version, release, code)
+                val parsed = releases
+                    .mapNotNull { release ->
+                        val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val version = tag.removePrefix("v")
+                        val code = Regex("""\.(\d{6,})$""").find(version)
+                            ?.groupValues?.get(1)?.toLongOrNull()
+                        Triple(version, release, code)
+                    }
+                if (parsed.isNotEmpty()) {
+                    sawReleaseList = true
+                    latest = parsed.maxByOrNull { (version, _, code) ->
+                        code ?: parseVersion(version).parts.fold(0L) { acc, part -> acc * 1000 + part }
+                    }?.first
+                    val best = parsed
+                        .filter { (version, _, code) ->
+                            if (code != null) code > BuildConfig.VERSION_CODE
+                            else isNewer(version, BuildConfig.VERSION_NAME)
+                        }
+                        .maxByOrNull { (version, _, code) ->
+                            code ?: parseVersion(version).parts.fold(0L) { acc, part -> acc * 1000 + part }
+                        }
+                    if (best != null) {
+                        val (version, release, code) = best
+                        val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: ACTIONS_URL
+                        val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
+                        found = UpdateInfo(
+                            version = if (code != null) version.substringBeforeLast('.') else version,
+                            releaseUrl = url,
+                            apkUrl = asset?.url,
+                            apkSha256 = asset?.sha256,
+                            apkSize = asset?.size,
+                            notes = release["body"]?.jsonPrimitive?.contentOrNull,
+                        )
+                    }
                 }
-            if (parsed.isNotEmpty()) lastError.value = null
-            latestTag.value = parsed.maxByOrNull { (version, _, code) ->
-                code ?: parseVersion(version).parts.fold(0L) { acc, part -> acc * 1000 + part }
-            }?.first
-            val best = parsed
-                .filter { (version, _, code) ->
-                    if (code != null) code > BuildConfig.VERSION_CODE
-                    else isNewer(version, BuildConfig.VERSION_NAME)
-                }
-                .maxByOrNull { (version, _, code) ->
-                    code ?: parseVersion(version).parts.fold(0L) { acc, part -> acc * 1000 + part }
-                }
-            if (best != null) {
-                val (version, release, code) = best
-                val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: ACTIONS_URL
-                val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
-                _available.value = UpdateInfo(
-                    version = if (code != null) version.substringBeforeLast('.') else version,
-                    releaseUrl = url,
-                    apkUrl = asset?.url,
-                    apkSha256 = asset?.sha256,
-                    apkSize = asset?.size,
-                    notes = release["body"]?.jsonPrimitive?.contentOrNull,
-                )
-                return@runCatching
             }
-            // No release (or none newer): a published version manifest is the
-            // next signal. versionCode is the one number that changes with
-            // every shipped build, so it can't go stale the way a version
-            // name does; apkUrl is optional and may point anywhere public.
-            val manifest = VERSION_MANIFEST_URLS.firstNotNullOfOrNull { url -> fetchJson(url) as? JsonObject }
-            if (manifest != null) {
-                val code = manifest["versionCode"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-                if (code > BuildConfig.VERSION_CODE) {
+
+            if (found == null) {
+                val manifest = VERSION_MANIFEST_URLS.firstNotNullOfOrNull { url -> fetchJson(url) as? JsonObject }
+                if (manifest != null) {
+                    sawManifest = true
+                    val code = manifest["versionCode"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                        ?: manifest["versionCode"]?.jsonPrimitive?.longOrNull
+                        ?: 0L
                     val name = manifest["versionName"]?.jsonPrimitive?.contentOrNull
                         ?.takeIf { it.isNotBlank() }
                         ?: code.toString()
-                    _available.value = UpdateInfo(
-                        version = name,
-                        releaseUrl = manifest["releaseUrl"]?.jsonPrimitive?.contentOrNull ?: ACTIONS_URL,
-                        apkUrl = manifest["apkUrl"]?.jsonPrimitive?.contentOrNull,
-                        apkSha256 = manifest["apkSha256"]?.jsonPrimitive?.contentOrNull,
-                        apkSize = manifest["apkSize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
-                        notes = manifest["notes"]?.jsonPrimitive?.contentOrNull
-                            ?: "Versi $name sudah tersedia.",
-                    )
-                    return@runCatching
+                    if (isNewerThanInstalled(name, code)) {
+                        found = UpdateInfo(
+                            version = name,
+                            releaseUrl = manifest["releaseUrl"]?.jsonPrimitive?.contentOrNull ?: ACTIONS_URL,
+                            apkUrl = manifest["apkUrl"]?.jsonPrimitive?.contentOrNull,
+                            apkSha256 = manifest["apkSha256"]?.jsonPrimitive?.contentOrNull,
+                            apkSize = manifest["apkSize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+                            notes = manifest["notes"]?.jsonPrimitive?.contentOrNull
+                                ?: "Versi $name sudah tersedia.",
+                        )
+                    }
+                } else if (!sawReleaseList) {
+                    hadNetworkError = true
                 }
             }
-            // Still nothing: the version in the source is the last signal.
-            // versionCode is compared too, because many builds share one
-            // versionName and a name-only check would call them all current.
-            val raw = VERSION_FILE_URLS.firstNotNullOfOrNull { fetchText(it) } ?: return@runCatching
-            val declaredCode = Regex("""bitchordVersionCode"\]\s*=\s*(\d+)""")
-                .find(raw)?.groupValues?.get(1)?.toLongOrNull()
-            val declaredName = Regex("""bitchordVersionName"\]\s*=\s*"([^"]+)"""")
-                .find(raw)?.groupValues?.get(1)
-            val currentCode = BuildConfig.VERSION_CODE.toLong()
-            val newer = when {
-                declaredCode != null && declaredCode > currentCode -> true
-                declaredCode == currentCode && declaredName != null ->
-                    isNewer(declaredName, BuildConfig.VERSION_NAME)
-                declaredCode == null && declaredName != null ->
-                    isNewer(declaredName, BuildConfig.VERSION_NAME)
-                else -> false
+
+            if (found == null) {
+                val raw = VERSION_FILE_URLS.firstNotNullOfOrNull { fetchText(it) }
+                if (raw != null) {
+                    sawSourceVersion = true
+                    val declaredCode = Regex("""bitchordVersionCode"\]\s*=\s*(\d+)""")
+                        .find(raw)?.groupValues?.get(1)?.toLongOrNull()
+                    val declaredName = Regex("""bitchordVersionName"\]\s*=\s*"([^"]+)"""")
+                        .find(raw)?.groupValues?.get(1)
+                    if (declaredCode != null || declaredName != null) {
+                        val name = declaredName ?: "code ${declaredCode ?: 0}"
+                        if (isNewerThanInstalled(name, declaredCode)) {
+                            found = UpdateInfo(
+                                version = name,
+                                releaseUrl = ACTIONS_URL,
+                                apkUrl = null,
+                                notes = "Versi $name sudah ada di repo. Unduh APK terbaru dari halaman build.",
+                            )
+                        }
+                    }
+                } else if (!sawReleaseList && !sawManifest) {
+                    hadNetworkError = true
+                }
             }
-            if (newer) {
-                val declared = declaredName ?: "code ${declaredCode ?: 0}"
-                _available.value = UpdateInfo(
-                    version = declared,
-                    releaseUrl = ACTIONS_URL,
-                    apkUrl = null,
-                    notes = "Versi $declared sudah ada di repo. Unduh APK terbaru dari halaman build.",
-                )
-            } else {
-                _available.value = null
+        }.onFailure {
+            hadNetworkError = true
+            lastError.value = it.message ?: "Gagal memeriksa update"
+        }
+
+        if (found == null && hadNetworkError && !sawReleaseList && !sawManifest && !sawSourceVersion) {
+            val stale = app?.let(::readCache)
+            if (stale != null) {
+                latestTag.value = stale.latest
+                _available.value = stale.info?.takeUnless { isDismissed(app, it) || !isNewerThanInstalled(it) }
+                lastError.value = lastError.value ?: "Gagal memeriksa update"
+                return@withContext
             }
-        }.onFailure { lastError.value = it.message ?: "Gagal memeriksa update" }
+            latestTag.value = null
+            _available.value = null
+            lastError.value = lastError.value ?: "Gagal memeriksa update"
+            return@withContext
+        }
+
+        if (latest != null) latestTag.value = latest
+        if (hadNetworkError && found == null && (sawReleaseList || sawManifest || sawSourceVersion)) {
+            lastError.value = lastError.value ?: "Sebagian sumber update gagal dibaca"
+        }
+
+        val usable = found?.takeIf(::isNewerThanInstalled)
+        if (app != null) {
+            writeCache(app, CachedResult(usable, latestTag.value, SystemClock.elapsedRealtime()))
+            if (usable == null) clearDismissed(app)
+        }
+        _available.value = usable?.takeUnless { app != null && isDismissed(app, it) }
+        if (app != null && _available.value != null) {
+            maybeNotify(app, _available.value!!)
+        }
     }
 
     private fun fetchJson(url: String): kotlinx.serialization.json.JsonElement? {
@@ -239,14 +309,164 @@ object AppUpdateChecker {
         return runCatching { json.parseToJsonElement(body) }.getOrNull()
     }
 
-    private fun fetchText(url: String): String? = runCatching {
-        val request = Request.Builder().url(url)
-            .header("Accept", "application/vnd.github+json")
-            .build()
-        Http.client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) null else response.body?.string()
+    private fun isNewerThanInstalled(info: UpdateInfo): Boolean {
+        val code = extractVersionCode(info.version)
+        return if (code != null) code > BuildConfig.VERSION_CODE else isNewer(info.version, BuildConfig.VERSION_NAME)
+    }
+
+    private fun isNewerThanInstalled(version: String, code: Long?): Boolean {
+        val currentCode = BuildConfig.VERSION_CODE.toLong()
+        return when {
+            code != null && code > 0L -> code > currentCode
+            code == currentCode -> isNewer(version, BuildConfig.VERSION_NAME)
+            code == null -> isNewer(version, BuildConfig.VERSION_NAME)
+            else -> false
         }
-    }.getOrNull()
+    }
+
+    private fun extractVersionCode(version: String): Long? =
+        Regex("""(?:^|[.-])(\d{6,})$""").find(version)?.groupValues?.get(1)?.toLongOrNull()
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun isDismissed(context: Context, info: UpdateInfo): Boolean {
+        val p = prefs(context)
+        val dismissedVersion = p.getString(KEY_DISMISSED_VERSION, null)
+        val dismissedCode = p.getLong(KEY_DISMISSED_CODE, -1L)
+        val code = extractVersionCode(info.version)
+        return (code != null && dismissedCode == code) || (dismissedVersion != null && dismissedVersion == info.version)
+    }
+
+    fun dismiss(context: Context, info: UpdateInfo? = _available.value) {
+        val target = info ?: return
+        prefs(context).edit()
+            .putString(KEY_DISMISSED_VERSION, target.version)
+            .putLong(KEY_DISMISSED_CODE, extractVersionCode(target.version) ?: -1L)
+            .apply()
+        runCatching { NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID) }
+    }
+
+    private fun clearDismissed(context: Context) {
+        prefs(context).edit().remove(KEY_DISMISSED_VERSION).remove(KEY_DISMISSED_CODE).apply()
+    }
+
+    private fun readCache(context: Context): CachedResult? {
+        val p = prefs(context)
+        val checkedAt = p.getLong(KEY_LAST_CHECK_MS, -1L)
+        if (checkedAt <= 0L) return null
+        val raw = p.getString(KEY_CACHED_JSON, null) ?: return CachedResult(null, null, checkedAt)
+        val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+            ?: return CachedResult(null, null, checkedAt)
+        val latest = obj["latest"]?.jsonPrimitive?.contentOrNull
+        val infoObj = obj["info"] as? JsonObject
+        val info = infoObj?.let {
+            val version = it["version"]?.jsonPrimitive?.contentOrNull ?: return@let null
+            val releaseUrl = it["releaseUrl"]?.jsonPrimitive?.contentOrNull ?: ACTIONS_URL
+            UpdateInfo(
+                version = version,
+                releaseUrl = releaseUrl,
+                apkUrl = it["apkUrl"]?.jsonPrimitive?.contentOrNull,
+                apkSha256 = it["apkSha256"]?.jsonPrimitive?.contentOrNull,
+                apkSize = it["apkSize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+                notes = it["notes"]?.jsonPrimitive?.contentOrNull,
+            )
+        }
+        return CachedResult(info, latest, checkedAt)
+    }
+
+    private fun writeCache(context: Context, result: CachedResult) {
+        val info = result.info
+        val payload = buildString {
+            append('{')
+            append("\"latest\":")
+            append(result.latest?.let { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" } ?: "null")
+            append(",\"info\":")
+            if (info == null) {
+                append("null")
+            } else {
+                fun esc(s: String?) = s?.replace("\\", "\\\\")?.replace("\"", "\\\"")?.replace("\n", "\\n")
+                append('{')
+                append("\"version\":\"${esc(info.version)}\"")
+                append(",\"releaseUrl\":\"${esc(info.releaseUrl)}\"")
+                append(",\"apkUrl\":${info.apkUrl?.let { "\"${esc(it)}\"" } ?: "null"}")
+                append(",\"apkSha256\":${info.apkSha256?.let { "\"${esc(it)}\"" } ?: "null"}")
+                append(",\"apkSize\":${info.apkSize ?: "null"}")
+                append(",\"notes\":${info.notes?.let { "\"${esc(it)}\"" } ?: "null"}")
+                append('}')
+            }
+            append('}')
+        }
+        prefs(context).edit()
+            .putLong(KEY_LAST_CHECK_MS, result.checkedAtMs)
+            .putString(KEY_CACHED_JSON, payload)
+            .apply()
+    }
+
+    private fun maybeNotify(context: Context, info: UpdateInfo) {
+        if (!AppSettings.updateNotifications.value) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val p = prefs(context)
+        val code = extractVersionCode(info.version)
+        val notifiedCode = p.getLong(KEY_NOTIFIED_CODE, -1L)
+        val notifiedVersion = p.getString(KEY_NOTIFIED_VERSION, null)
+        if ((code != null && notifiedCode == code) || (notifiedVersion != null && notifiedVersion == info.version)) return
+
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                context.getString(R.string.software_update),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            )
+            manager.createNotificationChannel(channel)
+        }
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_SHOW_UPDATE)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(com.music.bitchord.AppIcon.notificationSmallIcon(context))
+            .setContentTitle(context.getString(R.string.software_update))
+            .setContentText(context.getString(R.string.update_available_short))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Auva ${info.version}"))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        p.edit()
+            .putString(KEY_NOTIFIED_VERSION, info.version)
+            .putLong(KEY_NOTIFIED_CODE, code ?: -1L)
+            .apply()
+    }
+
+    private fun fetchText(url: String): String? {
+        var delayMs = 400L
+        repeat(2) { attempt ->
+            val result = runCatching {
+                val request = Request.Builder().url(url)
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
+                Http.client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) null else response.body?.string()
+                }
+            }.getOrNull()
+            if (result != null) return result
+            if (attempt == 0) {
+                runCatching { Thread.sleep(delayMs) }
+                delayMs *= 2
+            }
+        }
+        return null
+    }
 
     /**
      * Wipes any APK left over from a previous run. Called once at cold start
@@ -256,6 +476,10 @@ object AppUpdateChecker {
      */
     suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
         File(context.cacheDir, CACHE_SUBDIR).listFiles()?.forEach { it.delete() }
+        val current = _download.value
+        if (current is DownloadState.Ready || current is DownloadState.Failed) {
+            _download.value = DownloadState.Idle
+        }
     }
 
     /**
@@ -391,8 +615,16 @@ object AppUpdateChecker {
                 return@withContext
             }
             activeTarget = null
+            if (!isNewerThanInstalled(info)) {
+                target.delete()
+                _available.value = null
+                _download.value = DownloadState.Idle
+                return@withContext
+            }
             _download.value = DownloadState.Ready(target)
         }.onFailure { error ->
+            activeTarget?.delete()
+            activeTarget = null
             _download.value = if (downloadCancelled || generation != downloadGeneration.get()) {
                 DownloadState.Idle
             } else {
@@ -420,6 +652,36 @@ object AppUpdateChecker {
     /** Back to square one after a failure, so the dialog offers Download again. */
     fun resetDownload() {
         _download.value = DownloadState.Idle
+    }
+
+    fun onUpdateHandled(
+        context: Context,
+        info: UpdateInfo? = _available.value,
+        deleteReadyFile: Boolean = true,
+    ) {
+        val app = context.applicationContext
+        val target = info
+        if (target != null) {
+            val code = extractVersionCode(target.version)
+            prefs(app).edit()
+                .putString(KEY_NOTIFIED_VERSION, target.version)
+                .putLong(KEY_NOTIFIED_CODE, code ?: -1L)
+                .apply()
+        }
+        runCatching { NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID) }
+        if (deleteReadyFile) {
+            (_download.value as? DownloadState.Ready)?.file?.delete()
+            cancelDownload()
+        } else {
+            downloadCancelled = true
+            downloadGeneration.incrementAndGet()
+            downloadJob?.cancel()
+            activeTarget = null
+            _download.value = DownloadState.Idle
+        }
+        if (target != null && !isNewerThanInstalled(target)) {
+            _available.value = null
+        }
     }
 
     /**

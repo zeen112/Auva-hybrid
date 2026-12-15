@@ -304,9 +304,9 @@ internal fun PracticeLoopTool(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface),
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -347,11 +347,19 @@ internal fun PracticeLoopTool(
         Spacer(Modifier.height(10.dp))
         val lines = currentLyricLines(lyrics, positionMs)
         if (lines.isEmpty()) {
-            Text(
-                text = if (lyrics == null) "Lirik belum tersedia." else "Lirik tidak sinkron untuk posisi ini.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                    .padding(14.dp),
+            ) {
+                Text(
+                    text = if (lyrics == null) "Lirik belum tersedia." else "Lirik tidak sinkron untuk posisi ini.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
             lines.forEachIndexed { index, line ->
                 val current = index == 0 && line.timeMs <= positionMs

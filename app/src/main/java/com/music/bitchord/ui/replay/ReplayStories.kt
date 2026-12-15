@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +72,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.stats.ReplaySummary
 import com.music.bitchord.ui.components.AuvaIconSize
 import com.music.bitchord.ui.player.MeshGradientBackground
@@ -125,6 +128,7 @@ fun ReplayStories(
      */
     paused: Boolean = false,
 ) {
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // The story takes the whole screen: both system bars are hidden while it
     // is open and come back when it leaves composition, so the 9:16 card is no
     // longer letterboxed inside the safe area. See [HideSystemBars].
@@ -189,18 +193,29 @@ fun ReplayStories(
     }
 
     LaunchedEffect(current) { progress.snapTo(0f) }
-    LaunchedEffect(current, held, paused) {
+    LaunchedEffect(current, held, paused, reduceAnimation) {
         if (held || paused) return@LaunchedEffect
         // On the final slide: animate progress to 1f then close the replay.
         if (current == pages.lastIndex) {
-            progress.animateTo(1f, tween(PAGE_MILLIS.toInt(), easing = LinearEasing))
+            val remaining = ((1f - progress.value) * PAGE_MILLIS).toInt().coerceAtLeast(0)
+            if (reduceAnimation) {
+                kotlinx.coroutines.delay(remaining.toLong())
+                progress.snapTo(1f)
+            } else {
+                progress.animateTo(1f, tween(PAGE_MILLIS.toInt(), easing = LinearEasing))
+            }
             scope.launch { onClose() }
             return@LaunchedEffect
         }
         // Resumed from where the hold left it rather than restarted, so letting
         // go doesn't hand back a card that was nearly finished.
         val remaining = ((1f - progress.value) * PAGE_MILLIS).toInt().coerceAtLeast(0)
-        progress.animateTo(1f, tween(remaining, easing = LinearEasing))
+        if (reduceAnimation) {
+            kotlinx.coroutines.delay(remaining.toLong())
+            progress.snapTo(1f)
+        } else {
+            progress.animateTo(1f, tween(remaining, easing = LinearEasing))
+        }
         // Handed to [goTo] rather than scrolled from here, and that is the whole
         // fix for a card that stopped three-quarters of the way across on its
         // own but slid cleanly when tapped. This effect is keyed on the current
@@ -208,7 +223,7 @@ fun ReplayStories(
         // cancels the effect — and with it the very animation that flipped it.
         // The pager was left wherever the cancellation caught it. [goTo] runs on
         // the composition's scope, which the page change has no bearing on.
-        goTo(current + 1, animate = true)
+        goTo(current + 1, animate = !reduceAnimation)
     }
 
 
@@ -247,31 +262,17 @@ fun ReplayStories(
 }
 
 /**
- * Holds a story to 9:16 whatever shape the screen is.
+ * Holds a story to the full screen.
  *
- * A story is a fixed canvas, not a responsive layout: the type sizes, the
- * collage offsets and the room the headline is allowed are all set against one
- * set of proportions, and a 20:9 phone stretches that into a column with a hole
- * in the middle while a tablet flattens it. It is also the shape the shared
- * image comes out as, so a card the user sends looks like the card they were
- * looking at when they tapped share.
- *
- * Fitted rather than filled — whichever of width and height runs out first is
- * the one that sets the size, and the rest is black. Letterboxing is the honest
- * failure here: cropping would take the headline or the share button off the
- * edge of the screen on the exact devices most likely to be running this.
+ * The story plays edge-to-edge with system bars hidden, so the content must
+ * fill whatever shape the device gives it instead of sitting letterboxed
+ * inside a fixed canvas. The shared image keeps its own 9:16 render path in
+ * [ReplayPoster], so playback can be immersive without changing export shape.
  */
 @Composable
 internal fun StoryFrame(content: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val fitsByWidth = maxWidth / maxHeight < STORY_ASPECT
-        Box(
-            Modifier
-                .then(if (fitsByWidth) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
-                .aspectRatio(STORY_ASPECT),
-        ) {
-            content()
-        }
+    Box(Modifier.fillMaxSize()) {
+        content()
     }
 }
 
@@ -341,17 +342,19 @@ private fun Stage(
                 ),
         )
 
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { index ->
-            StoryPage(page = pages[index], summary = summary, onShare = onShare)
-        }
+        Box(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { index ->
+                StoryPage(page = pages[index], summary = summary, onShare = onShare)
+            }
 
-        StoryChrome(
-            label = summary.localizedLabel(LocalContext.current),
-            count = pages.size,
-            current = current,
-            progress = progress.value,
-            onClose = onClose,
-        )
+            StoryChrome(
+                label = summary.localizedLabel(LocalContext.current),
+                count = pages.size,
+                current = current,
+                progress = progress.value,
+                onClose = onClose,
+            )
+        }
     }
 }
 
@@ -917,12 +920,6 @@ internal val CHROME_HEIGHT = 96.dp
 
 /** How far down a chart a card goes. */
 private const val STORY_ROWS = 5
-
-/**
- * The shape of a story card, everywhere. See [StoryFrame] for why it is fixed
- * rather than following the screen.
- */
-private const val STORY_ASPECT = 9f / 16f
 
 /** How long a card holds before moving on, unless a finger is on the screen. */
 private const val PAGE_MILLIS = 14_000f

@@ -39,6 +39,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -1238,15 +1239,25 @@ fun NowPlayingScreen(
     val ambientMode by AmbientModeState.enabled.collectAsStateWithLifecycle()
     var showAmbientMenu by remember { mutableStateOf(false) }
     var showLocalLyricsOffset by remember { mutableStateOf(false) }
+    var ambientControlsVisible by remember { mutableStateOf(true) }
     val ambientPanelContent by PlayerSettings.ambientPanelContent.collectAsStateWithLifecycle()
     val ambientClockStyle by PlayerSettings.ambientClockStyle.collectAsStateWithLifecycle()
     val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
     LaunchedEffect(ambientMode) {
+        ambientControlsVisible = true
         if (ambientMode) {
             onCloseMenu()
+            showAmbientMenu = false
+            chordsShown = false
             screenOrientation.landscape()
         } else if (!fullscreenRequested) {
             screenOrientation.portrait()
+        }
+    }
+    LaunchedEffect(ambientMode, ambientControlsVisible, showAmbientMenu, scrub.scrubbing, lyricsOpen, queueOpen) {
+        if (ambientMode && ambientControlsVisible && !showAmbientMenu && !scrub.scrubbing && !queueOpen) {
+            delay(3500)
+            ambientControlsVisible = false
         }
     }
     val artworkGate = autoMixArtworkGate()
@@ -2838,53 +2849,66 @@ fun NowPlayingScreen(
                                 lyricsUnavailable
                             )
                         if (showAmbientClock) {
-                            Box(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) { detectTapGestures { ambientControlsVisible = !ambientControlsVisible } },
+                            ) {
                                 AmbientClockPanel(
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = 0.96f },
                                     accent = Color.White,
                                     style = ambientClockStyle,
                                 )
-                                Row(
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = ambientControlsVisible || showAmbientMenu,
+                                    enter = fadeIn(tween(220)),
+                                    exit = fadeOut(tween(320)),
+                                    modifier = Modifier.align(Alignment.TopEnd),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .additiveChrome(LocalPlayerChrome.current)
-                                            .background(Color.White.copy(alpha = 0.18f))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { showAmbientMenu = !showAmbientMenu },
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        modifier = Modifier.padding(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreHoriz,
-                                            contentDescription = stringResource(Res.string.more),
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .additiveChrome(LocalPlayerChrome.current)
-                                            .background(Color.White.copy(alpha = 0.18f))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { AmbientModeState.disable() },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(Res.string.ambient_exit),
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .additiveChrome(LocalPlayerChrome.current)
+                                                .background(Color.White.copy(alpha = 0.16f))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) { showAmbientMenu = !showAmbientMenu },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreHoriz,
+                                                contentDescription = stringResource(Res.string.more),
+                                                tint = Color.White.copy(alpha = 0.92f),
+                                                modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .additiveChrome(LocalPlayerChrome.current)
+                                                .background(Color.White.copy(alpha = 0.16f))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) { AmbientModeState.disable() },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(Res.string.ambient_exit),
+                                                tint = Color.White.copy(alpha = 0.92f),
+                                                modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
+                                            )
+                                        }
                                     }
                                 }
                                 if (showAmbientMenu) {
@@ -2927,43 +2951,51 @@ fun NowPlayingScreen(
                             romanizationToggle = {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (ambientMode) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .additiveChrome(LocalPlayerChrome.current)
-                                                .background(Color.White.copy(alpha = 0.18f))
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                ) { showAmbientMenu = !showAmbientMenu },
-                                            contentAlignment = Alignment.Center,
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = ambientControlsVisible || showAmbientMenu,
+                                            enter = fadeIn(tween(220)),
+                                            exit = fadeOut(tween(320)),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MoreHoriz,
-                                                contentDescription = stringResource(Res.string.more),
-                                                tint = Color.White.copy(alpha = 0.9f),
-                                                modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .additiveChrome(LocalPlayerChrome.current)
-                                                .background(Color.White.copy(alpha = 0.18f))
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                ) { AmbientModeState.disable() },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = stringResource(Res.string.ambient_exit),
-                                                tint = Color.White.copy(alpha = 0.9f),
-                                                modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
-                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .additiveChrome(LocalPlayerChrome.current)
+                                                        .background(Color.White.copy(alpha = 0.16f))
+                                                        .clickable(
+                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            indication = null,
+                                                        ) { showAmbientMenu = !showAmbientMenu },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.MoreHoriz,
+                                                        contentDescription = stringResource(Res.string.more),
+                                                        tint = Color.White.copy(alpha = 0.92f),
+                                                        modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .additiveChrome(LocalPlayerChrome.current)
+                                                        .background(Color.White.copy(alpha = 0.16f))
+                                                        .clickable(
+                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            indication = null,
+                                                        ) { AmbientModeState.disable() },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = stringResource(Res.string.ambient_exit),
+                                                        tint = Color.White.copy(alpha = 0.92f),
+                                                        modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     RomanizationToggleButton(
@@ -3056,7 +3088,12 @@ fun NowPlayingScreen(
                     .fillMaxSize()
                     .onSizeChanged { playerBounds = it }
                     .then(dockHost)
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .then(
+                        if (ambientMode) Modifier.pointerInput(Unit) {
+                            detectTapGestures { ambientControlsVisible = !ambientControlsVisible }
+                        } else Modifier
+                    ),
             ) {
                 // Player themes share one rule: a full-screen Spotify Canvas is its
                 // own backdrop until a panel opens.
@@ -4498,6 +4535,12 @@ fun NowPlayingScreen(
 
 
                         // ---- Title + menu ----
+                        val ambientInfoVisible = !ambientMode || ambientControlsVisible || scrub.scrubbing
+                        val ambientInfoAlpha by animateFloatAsState(
+                            targetValue = if (ambientInfoVisible) 1f else 0.38f,
+                            animationSpec = tween(if (ambientInfoVisible) 260 else 420, easing = FastOutSlowInEasing),
+                            label = "ambientInfoAlpha",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -4530,6 +4573,7 @@ fun NowPlayingScreen(
                                     ) { placeable.placeRelative(start, 0) }
                                 }
                                 .height(HEADER_HEIGHT)
+                                .graphicsLayer { alpha = ambientInfoAlpha }
                                 // Where the dismiss band ends — see its top on the
                                 // artwork above. Taken from the row rather than added up
                                 // from the sleeve so the gap between the two is inside
@@ -4640,7 +4684,7 @@ fun NowPlayingScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                 }
-                                if (lyricsOpen) {
+                                if (lyricsOpen && !ambientMode) {
                                     CircleGlyph(
                                         icon = BitChordIcons.Guitar,
                                         contentDescription = stringResource(Res.string.chord_button),
@@ -4767,7 +4811,7 @@ fun NowPlayingScreen(
                             // for reading, and a control parked over the words when
                             // nobody asked for the controls is one more thing between
                             // the reader and them.
-                            val translateShown = lyricsPanelVisible && lyricsControlsOpen
+                            val translateShown = lyricsPanelVisible && lyricsControlsOpen && (!ambientMode || ambientControlsVisible)
                             val translateFade by animateFloatAsState(
                                 targetValue = if (translateShown) 1f else 0f,
                                 animationSpec = tween(if (translateShown) 220 else 160),
@@ -4787,24 +4831,26 @@ fun NowPlayingScreen(
                                         enabled = translateShown && !lyrics.isNullOrEmpty(),
                                         onClick = lyricsTranslation.toggleRomanization,
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .additiveChrome(LocalPlayerChrome.current)
-                                            .background(Color.White.copy(alpha = if (ambientMode) 0.34f else 0.18f))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { AmbientModeState.toggle() },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = if (ambientMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                            contentDescription = stringResource(if (ambientMode) Res.string.ambient_exit else Res.string.ambient_mode),
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
-                                        )
+                                    if (!ambientMode) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .additiveChrome(LocalPlayerChrome.current)
+                                                .background(Color.White.copy(alpha = 0.18f))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) { AmbientModeState.toggle() },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Fullscreen,
+                                                contentDescription = stringResource(Res.string.ambient_mode),
+                                                tint = Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(com.music.bitchord.ui.components.AuvaIconSize.Medium),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -5009,80 +5055,79 @@ fun NowPlayingScreen(
                     }
                     }
                     val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
-                    PlayerScrubber(
-                        shown = shown,
-                        durationMs = durationMs,
-                        loading = versionSwitching,
-                        mixing = mixing && !scrub.scrubbing,
-                        // Hidden while scrubbing: the planner is still describing
-                        // where the transition *would* be, and a marker sitting under
-                        // a finger that is moving the playhead invites reading it as
-                        // a drag target.
-                        transitionWindow = transitionWindow
-                            ?.takeIf { !scrub.scrubbing && it.end > it.start }
-                            ?.let { it.start..it.end },
-                        onScrub = onScrub,
-                        onScrubFinished = onScrubFinished,
-                    ) {
-                        PlaybackQualityLabel(
-                            song = song,
-                            isLoading = isLoading,
+                    val ambientDeckVisible = !ambientMode || ambientControlsVisible || scrub.scrubbing
+                    val ambientDeckAlpha by animateFloatAsState(
+                        targetValue = if (ambientDeckVisible) 1f else 0f,
+                        animationSpec = tween(if (ambientDeckVisible) 260 else 420, easing = FastOutSlowInEasing),
+                        label = "ambientDeckAlpha",
+                    )
+                    if (!ambientMode || ambientDeckAlpha > 0.01f) {
+                        Column(
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 8.dp),
-                        )
-                    }
+                                .fillMaxWidth()
+                                .then(if (ambientMode) Modifier.pointerInput(Unit) { detectTapGestures { ambientControlsVisible = true } } else Modifier)
+                                .graphicsLayer {
+                                    alpha = ambientDeckAlpha
+                                    translationY = (1f - ambientDeckAlpha) * 28f
+                                },
+                        ) {
+                            PlayerScrubber(
+                                shown = shown,
+                                durationMs = durationMs,
+                                loading = versionSwitching,
+                                mixing = mixing && !scrub.scrubbing,
+                                transitionWindow = transitionWindow
+                                    ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                                    ?.let { it.start..it.end },
+                                onScrub = onScrub,
+                                onScrubFinished = onScrubFinished,
+                            ) {
+                                PlaybackQualityLabel(
+                                    song = song,
+                                    isLoading = isLoading,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 8.dp),
+                                )
+                            }
 
-                    val transport: @Composable () -> Unit = {
-                        TransportRow(
-                            isPlaying = isPlaying,
-                            isLoading = isLoading || audioVersionSwitching,
-                            previousEnabled = !controlsLocked &&
-                                (hasPrevious || pastRestartPoint),
-                            nextEnabled = !controlsLocked && hasNext,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&
-                                (!lyricsOpen || lyricsControlsOpen) &&
-                                (!queueOpen || queueControlsOpen) &&
-                                (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
-                        )
-                    }
-                    if (!hideVolumeBar) {
-                        // The transport rides midway between the two blocks it
-                        // separates: the scrubber above it, and the volume bar and
-                        // toggle row below, which sit close enough together to read
-                        // as one. Both of its own gaps take half the spread, so on a
-                        // tall screen it holds the centre rather than drifting up
-                        // under the seek bar.
-                        Spacer(Modifier.height(8.dp + controlSpread / 2))
-                        transport()
-                        Spacer(Modifier.height(12.dp + controlSpread / 2))
-                        VolumeRow(
-                            value = { volume.level.value },
-                            onValueChange = onVolumeChange,
-                            onValueChangeFinished = onVolumeChangeFinished,
-                        )
-                        // The volume slider already has 13dp below its drawn track.
-                        // Balance that invisible inset with the caption gap below the icons.
-                        Spacer(Modifier.height(6.dp))
-                    } else {
-                        // No volume bar: the transport centres itself in the whole run
-                        // between the scrubber and the bottom row instead. The run is
-                        // exactly as tall as with the bar, so the half-player's height
-                        // never depends on the setting — only where the transport sits.
-                        // The scrubber draws its times 9dp above their slot, which
-                        // leaves that much more visible room above; half of it moves
-                        // from the top gap to the bottom one.
-                        val run = 8.dp + 12.dp + 6.dp + controlSpread + VOLUME_ROW_HEIGHT
-                        val lift = SCRUBBER_LABEL_LIFT / 2
-                        Spacer(Modifier.height(run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(run / 2 + lift))
-                    }
+                            val transport: @Composable () -> Unit = {
+                                TransportRow(
+                                    isPlaying = isPlaying,
+                                    isLoading = isLoading || audioVersionSwitching,
+                                    previousEnabled = !controlsLocked &&
+                                        (hasPrevious || pastRestartPoint),
+                                    nextEnabled = !controlsLocked && hasNext,
+                                    onPrevious = onPrevious,
+                                    onPlayPause = onPlayPause,
+                                    onNext = onNext,
+                                    animationsActive = !lyricPicker.picking &&
+                                        (!lyricsOpen || lyricsControlsOpen) &&
+                                        (!queueOpen || queueControlsOpen) &&
+                                        (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
+                                )
+                            }
+                            if (!hideVolumeBar) {
+                                Spacer(Modifier.height(8.dp + controlSpread / 2))
+                                transport()
+                                Spacer(Modifier.height(12.dp + controlSpread / 2))
+                                VolumeRow(
+                                    value = { volume.level.value },
+                                    onValueChange = onVolumeChange,
+                                    onValueChangeFinished = onVolumeChangeFinished,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            } else {
+                                val run = 8.dp + 12.dp + 6.dp + controlSpread + VOLUME_ROW_HEIGHT
+                                val lift = SCRUBBER_LABEL_LIFT / 2
+                                Spacer(Modifier.height(run / 2 - lift))
+                                transport()
+                                Spacer(Modifier.height(run / 2 + lift))
+                            }
 
-                    playerActions()
+                            playerActions()
+                        }
+                    }
                     Spacer(Modifier.height(18.dp))
                     }
                     }

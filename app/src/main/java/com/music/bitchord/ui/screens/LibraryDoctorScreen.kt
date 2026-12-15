@@ -170,24 +170,34 @@ internal fun LibraryDoctorTool(state: LibraryDoctorState = rememberLibraryDoctor
     }
 
     ToolCard("Dokter Pustaka") {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = "Pindai pustaka lokal, unduhan, dan cache untuk menemukan duplikat, metadata hilang, cover hilang, atau file rusak.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!hasPermission) {
-                Text(
-                    text = "Izin akses audio diperlukan agar pustaka lokal bisa dipindai penuh.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                OutlinedButton(onClick = { permissionLauncher.launch(permission) }) {
-                    Text("Minta izin")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                        .padding(14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Izin akses audio diperlukan agar pustaka lokal bisa dipindai penuh.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        OutlinedButton(onClick = { permissionLauncher.launch(permission) }) {
+                            Text("Minta izin")
+                        }
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { runScan() }, enabled = !scanning && !deleting) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { runScan() }, enabled = !scanning && !deleting, shape = RoundedCornerShape(14.dp)) {
                     Text(if (report == null) "Pindai" else "Pindai ulang")
                 }
                 if (scanning) {
@@ -212,11 +222,20 @@ internal fun LibraryDoctorTool(state: LibraryDoctorState = rememberLibraryDoctor
                     DoctorIssue.CORRUPT to current.items.filter { DoctorIssue.CORRUPT in it.issues },
                 )
                 if (current.items.isEmpty()) {
-                    Text(
-                        text = "Tidak ada masalah ditemukan.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                            .padding(18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Pustaka bersih. Tidak ada masalah ditemukan.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
                 groups.forEach { (issue, items) ->
                     if (items.isNotEmpty()) {
