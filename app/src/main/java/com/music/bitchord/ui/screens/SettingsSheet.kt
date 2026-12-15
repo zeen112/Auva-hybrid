@@ -3169,8 +3169,15 @@ internal fun SettingsGroup(
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
             .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), GroupShape),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.70f),
+                    ),
+                ),
+            )
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), GroupShape),
     ) {
         content()
     }
