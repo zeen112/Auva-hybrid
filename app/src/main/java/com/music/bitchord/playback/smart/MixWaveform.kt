@@ -72,6 +72,10 @@ object MixWaveform {
         // this is skipped whole rather than filtered for nothing.
         val warmFrom = fromSeconds - WARM_UP_SECONDS
         val binsPerSecond = bins / span
+        val rustState = FloatArray(4)
+        val rustPeaks = FloatArray(bins * 3)
+        var rustWorking = RustWaveform.available
+        var rustUsed = false
         val decoded = AudioDecoder.streamRegion(BlockBuffered(source), max(0.0, warmFrom), toSeconds, abort) { samples, at, rate ->
             if (rate <= 0) return@streamRegion
             if (at + samples.size.toDouble() / rate < warmFrom) return@streamRegion
@@ -82,6 +86,17 @@ object MixWaveform {
             }
             val binStep = binsPerSecond / rate
             var position = (at - fromSeconds) * binsPerSecond
+            if (rustWorking) {
+                if (RustWaveform.process(samples, rate, position, binStep, bins, rustState, rustPeaks)) {
+                    rustUsed = true
+                    return@streamRegion
+                }
+                rustWorking = false
+                l1 = rustState[0]
+                l2 = rustState[1]
+                h1 = rustState[2]
+                h2 = rustState[3]
+            }
             var index = 0
             val first = if (position >= 0.0) 0 else ceil(-position / binStep).toInt().coerceAtMost(samples.size)
             while (index < first) {
@@ -130,6 +145,13 @@ object MixWaveform {
             mid[bin] = midPeak
             high[bin] = highPeak
         } ?: return null
+        if (rustUsed) {
+            for (index in 0 until bins) {
+                if (rustPeaks[index] > low[index]) low[index] = rustPeaks[index]
+                if (rustPeaks[bins + index] > mid[index]) mid[index] = rustPeaks[bins + index]
+                if (rustPeaks[2 * bins + index] > high[index]) high[index] = rustPeaks[2 * bins + index]
+            }
+        }
         normalizeTogether(low, mid, high)
         return Bands(low, mid, high, decodedFrom = decoded.second)
     }
