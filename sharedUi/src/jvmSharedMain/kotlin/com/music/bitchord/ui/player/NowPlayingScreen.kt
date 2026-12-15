@@ -1243,23 +1243,6 @@ fun NowPlayingScreen(
     val ambientPanelContent by PlayerSettings.ambientPanelContent.collectAsStateWithLifecycle()
     val ambientClockStyle by PlayerSettings.ambientClockStyle.collectAsStateWithLifecycle()
     val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
-    LaunchedEffect(ambientMode) {
-        ambientControlsVisible = true
-        if (ambientMode) {
-            onCloseMenu()
-            showAmbientMenu = false
-            chordsShown = false
-            screenOrientation.landscape()
-        } else if (!fullscreenRequested) {
-            screenOrientation.portrait()
-        }
-    }
-    LaunchedEffect(ambientMode, ambientControlsVisible, showAmbientMenu, scrub.scrubbing, lyricsOpen, queueOpen) {
-        if (ambientMode && ambientControlsVisible && !showAmbientMenu && !scrub.scrubbing && !queueOpen) {
-            delay(3500)
-            ambientControlsVisible = false
-        }
-    }
     val artworkGate = autoMixArtworkGate()
     val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
     val pair = canvasPair.visual?.takeIf { artworkGate.allows(it.generation) && it.contains(coverEntry) }
@@ -1385,6 +1368,23 @@ fun NowPlayingScreen(
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
     var chordsShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ambientMode) {
+        ambientControlsVisible = true
+        if (ambientMode) {
+            onCloseMenu()
+            showAmbientMenu = false
+            chordsShown = false
+            screenOrientation.landscape()
+        } else if (!fullscreenRequested) {
+            screenOrientation.portrait()
+        }
+    }
+    LaunchedEffect(ambientMode, ambientControlsVisible, showAmbientMenu, scrub.scrubbing, lyricsOpen, queueOpen) {
+        if (ambientMode && ambientControlsVisible && !showAmbientMenu && !scrub.scrubbing && !queueOpen) {
+            delay(3500)
+            ambientControlsVisible = false
+        }
+    }
     val chordTracks by ChordTimelineStore.byTrack.collectAsStateWithLifecycle()
     val chordAnalyzing by ChordTimelineStore.analyzing.collectAsStateWithLifecycle()
     val currentChords = if (chordsShown && lyricsOpen) chordTracks[song.videoId].orEmpty() else emptyList()

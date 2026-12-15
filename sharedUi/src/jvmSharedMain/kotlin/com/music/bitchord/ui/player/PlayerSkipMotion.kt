@@ -109,7 +109,6 @@ fun rememberPlayerSkipMotion(active: Boolean, reduceMotion: Boolean): PlayerSkip
                     stiffness = 520f,
                     visibilityThreshold = 0.0001f,
                 ),
-                initialVelocity = if (continuing) cycles.velocity else 0f,
                 sequentialAnimation = continuing,
             )
         }
