@@ -675,7 +675,7 @@ private fun MoreSongActionsPage(
         )
     }
     HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-    content()
+    Column { content() }
 }
 
 /**
