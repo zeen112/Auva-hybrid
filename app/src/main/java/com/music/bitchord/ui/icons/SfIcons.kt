@@ -104,6 +104,10 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WebAssetOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.unit.dp
 
 /**
  * Ikon aplikasi yang sebelumnya memakai SF Symbols (Apple), kini dipetakan ke
@@ -223,4 +227,69 @@ object SfIcons {
     val Upgrade: ImageVector = Icons.Rounded.AutoAwesome
     val Upload: ImageVector = Icons.Rounded.Upload
     val Video: ImageVector = Icons.Rounded.Videocam
+
+    internal const val BOLD_STROKE = 0.9f
+    internal const val CANVAS = 31f
+
+    internal inline fun canvas(
+        name: String,
+        width: Float,
+        height: Float,
+        autoMirror: Boolean = false,
+        content: ImageVector.Builder.() -> Unit,
+    ): ImageVector {
+        val fit = minOf(1f, CANVAS / width, CANVAS / height)
+        return ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = CANVAS,
+            viewportHeight = CANVAS,
+            autoMirror = autoMirror,
+        ).apply {
+            addGroup(
+                translationX = (CANVAS - width * fit) / 2f,
+                translationY = (CANVAS - height * fit) / 2f,
+                scaleX = fit,
+                scaleY = fit,
+            )
+            content()
+            clearGroup()
+        }.build()
+    }
+
+    internal fun copyInto(builder: ImageVector.Builder, group: VectorGroup, extraStroke: Float = BOLD_STROKE) {
+        for (node in group) {
+            when (node) {
+                is VectorGroup -> {
+                    builder.addGroup(
+                        name = node.name,
+                        rotate = node.rotation,
+                        pivotX = node.pivotX,
+                        pivotY = node.pivotY,
+                        scaleX = node.scaleX,
+                        scaleY = node.scaleY,
+                        translationX = node.translationX,
+                        translationY = node.translationY,
+                        clipPathData = node.clipPathData,
+                    )
+                    copyInto(builder, node, extraStroke)
+                    builder.clearGroup()
+                }
+                is VectorPath -> builder.addPath(
+                    pathData = node.pathData,
+                    pathFillType = node.pathFillType,
+                    name = node.name,
+                    fill = node.fill,
+                    fillAlpha = 1f,
+                    stroke = node.stroke ?: node.fill,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = node.strokeLineWidth + extraStroke,
+                    strokeLineCap = node.strokeLineCap,
+                    strokeLineJoin = StrokeJoin.Round,
+                    strokeLineMiter = node.strokeLineMiter,
+                )
+            }
+        }
+    }
 }
