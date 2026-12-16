@@ -95,6 +95,13 @@ object AppUpdateChecker {
     private const val ACTIONS_URL =
         "https://github.com/zeen112/Auva/actions/workflows/android.yml"
 
+    private fun isDevChannel(): Boolean = BuildConfig.RELEASE_CHANNEL == "dev"
+
+    private fun matchesReleaseChannel(tag: String): Boolean {
+        val hasDev = tag.contains("-dev", ignoreCase = true)
+        return if (isDevChannel()) hasDev else !hasDev
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
@@ -186,6 +193,7 @@ object AppUpdateChecker {
                 val parsed = releases
                     .mapNotNull { release ->
                         val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        if (!matchesReleaseChannel(tag)) return@mapNotNull null
                         val version = tag.removePrefix("v")
                         val code = Regex("""\.(\d{6,})$""").find(version)
                             ?.groupValues?.get(1)?.toLongOrNull()
@@ -220,7 +228,7 @@ object AppUpdateChecker {
                 }
             }
 
-            if (found == null) {
+            if (found == null && !isDevChannel()) {
                 val manifest = VERSION_MANIFEST_URLS.firstNotNullOfOrNull { url -> fetchJson(url) as? JsonObject }
                 if (manifest != null) {
                     sawManifest = true
@@ -246,7 +254,7 @@ object AppUpdateChecker {
                 }
             }
 
-            if (found == null) {
+            if (found == null && !isDevChannel()) {
                 val raw = VERSION_FILE_URLS.firstNotNullOfOrNull { fetchText(it) }
                 if (raw != null) {
                     sawSourceVersion = true
@@ -506,7 +514,9 @@ object AppUpdateChecker {
                 // builds are the ones excluded by name.
                 val looksLikeApk = name.endsWith(".apk", ignoreCase = true)
                 val isTv = name.contains("tv", ignoreCase = true)
-                val ours = looksLikeApk && !isTv &&
+                val hasDev = name.contains("-dev", ignoreCase = true) || name.contains("dev", ignoreCase = true)
+                val matchesChannel = if (isDevChannel()) hasDev else !hasDev
+                val ours = looksLikeApk && !isTv && matchesChannel &&
                     asset["state"]?.jsonPrimitive?.contentOrNull == "uploaded"
                 if (!ours) return@mapNotNull null
                 val digest = asset["digest"]?.jsonPrimitive?.contentOrNull

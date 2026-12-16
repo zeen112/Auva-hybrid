@@ -48,8 +48,10 @@ class SoundStyleProcessor : BaseAudioProcessor(), FloatAudioProcessor {
     private var roomScale = 0f
     private var damp = 0.2f
 
-    private var karaokeLp = 0f
-    private var karaokeCoeff = 0.05f
+    private var karaokeLow = 0f
+    private var karaokeBand = 0f
+    private var karaokeLowCoeff = 0.05f
+    private var karaokeHighCoeff = 0.2f
 
     fun setMode(style: SoundStyle) {
         mode = style
@@ -69,10 +71,15 @@ class SoundStyleProcessor : BaseAudioProcessor(), FloatAudioProcessor {
         } else {
             0.35f
         }
-        karaokeCoeff = if (sampleRate > 0) {
+        karaokeLowCoeff = if (sampleRate > 0) {
             (1.0 - kotlin.math.exp(-2.0 * PI * 180.0 / sampleRate)).toFloat().coerceIn(0.001f, 1f)
         } else {
             0.05f
+        }
+        karaokeHighCoeff = if (sampleRate > 0) {
+            (1.0 - kotlin.math.exp(-2.0 * PI * 4_000.0 / sampleRate)).toFloat().coerceIn(0.01f, 1f)
+        } else {
+            0.2f
         }
         configurePanDelay(sampleRate, channelCount)
         configureReverb(sampleRate, channelCount)
@@ -136,19 +143,23 @@ class SoundStyleProcessor : BaseAudioProcessor(), FloatAudioProcessor {
 
     private fun processKaraoke(samples: FloatArray, frames: Int, channels: Int) {
         if (channels < 2) return
-        val coeff = karaokeCoeff
-        var bassState = karaokeLp
+        val lowCoeff = karaokeLowCoeff
+        val highCoeff = karaokeHighCoeff
+        var low = karaokeLow
+        var band = karaokeBand
         for (frame in 0 until frames) {
             val base = frame * channels
             val left = samples[base]
             val right = samples[base + 1]
             val mid = (left + right) * 0.5f
-            bassState += coeff * (mid - bassState)
-            val side = (left - right) * 0.5f
-            samples[base] = (side + bassState) * 0.9f
-            samples[base + 1] = (-side + bassState) * 0.9f
+            low += lowCoeff * (mid - low)
+            band += highCoeff * (mid - band)
+            val vocal = band - low
+            samples[base] = (left - vocal * 0.85f).coerceIn(-1f, 1f)
+            samples[base + 1] = (right - vocal * 0.85f).coerceIn(-1f, 1f)
         }
-        karaokeLp = bassState
+        karaokeLow = low
+        karaokeBand = band
     }
 
     private fun processLoFi(samples: FloatArray, frames: Int, channels: Int) {
@@ -293,7 +304,8 @@ class SoundStyleProcessor : BaseAudioProcessor(), FloatAudioProcessor {
     }
 
     override fun onFlush() {
-        karaokeLp = 0f
+        karaokeLow = 0f
+        karaokeBand = 0f
         lofiState.fill(0f)
         panPhase = 0.0
         panDelayIndex = 0

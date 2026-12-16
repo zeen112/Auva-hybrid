@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      production:
+        description: 'Build prodRelease (false = devRelease)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -97,10 +103,36 @@ jobs:
 
       - name: Build Android Release APK
         # The watch APK is not bundled: this build is for the phone only.
-        run: ./gradlew :app:assembleProdRelease --no-daemon -Pbitchord.bundleWear=false
+        run: |
+          if [ "${{ inputs.production }}" = "true" ]; then
+            ./gradlew :app:assembleProdRelease --no-daemon -Pbitchord.bundleWear=false
+          else
+            ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
+          fi
+
+      - name: Rename APK by channel
+        run: |
+          if [ "${{ inputs.production }}" = "true" ]; then
+            for f in app/build/outputs/apk/prod/release/*.apk; do
+              [ -f "$f" ] || continue
+              base=$(basename "$f")
+              echo "PROD APK: $base"
+            done
+          else
+            for f in app/build/outputs/apk/dev/release/*.apk; do
+              [ -f "$f" ] || continue
+              dir=$(dirname "$f")
+              base=$(basename "$f" .apk)
+              if echo "$base" | grep -qi "dev"; then
+                mv "$f" "$dir/$base.apk"
+              else
+                mv "$f" "$dir/${base}-dev.apk"
+              fi
+            done
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: auva-hybrid-release
-          path: app/build/outputs/apk/prod/release/*.apk
+          name: ${{ inputs.production == true && 'auva-hybrid-prod-release' || 'auva-hybrid-dev-release' }}
+          path: ${{ inputs.production == true && 'app/build/outputs/apk/prod/release/*.apk' || 'app/build/outputs/apk/dev/release/*.apk' }}

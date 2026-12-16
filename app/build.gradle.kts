@@ -155,11 +155,13 @@ android {
         create("dev") {
             dimension = "env"
             applicationId = "com.dev.auva"
-            resValue("string", "app_name", "Auva")
+            resValue("string", "app_name", "Auva Dev")
+            buildConfigField("String", "RELEASE_CHANNEL", "\"dev\"")
         }
         create("prod") {
             dimension = "env"
-            // Matches defaultConfig — this is the package already shipped/installed.
+            resValue("string", "app_name", "Auva")
+            buildConfigField("String", "RELEASE_CHANNEL", "\"prod\"")
         }
     }
 
