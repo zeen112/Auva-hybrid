@@ -50,7 +50,15 @@ internal class RustChordAnalyzer private constructor() : ChordEngine {
     private external fun nativeDestroy(handle: Long)
 
     override fun feed(samples: FloatArray, atSeconds: Double, sampleRate: Int) {
-        if (handle != 0L) nativeFeed(handle, samples, sampleRate)
+        if (handle == 0L) return
+        if (sampleRate >= 32_000 && samples.size >= 2) {
+            val half = FloatArray(samples.size / 2) { index ->
+                (samples[index * 2] + samples[index * 2 + 1]) * 0.5f
+            }
+            nativeFeed(handle, half, sampleRate / 2)
+        } else {
+            nativeFeed(handle, samples, sampleRate)
+        }
     }
 
     override fun snapshot(): List<ChordSegment> = decode(nativeSnapshot(handle))

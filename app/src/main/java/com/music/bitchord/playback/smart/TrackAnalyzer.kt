@@ -1565,12 +1565,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             val decoded = copy.open()?.use { source ->
                 AudioDecoder.streamRegion(
                     source = source,
-                    startSeconds = 0.0,
+                    startSeconds = (startSeconds - 5.0).coerceIn(0.0, (totalSeconds - 1.0).coerceAtLeast(0.0)),
                     endSeconds = totalSeconds.toDouble(),
                     abort = { stopped || Thread.currentThread().isInterrupted },
                 ) { samples, atSeconds, sampleRate ->
                     analyzer.feed(samples, atSeconds, sampleRate)
-                    val shouldEmit = lastPartialAt < 0.0 || atSeconds - lastPartialAt >= 2.0
+                    val shouldEmit = lastPartialAt < 0.0 || atSeconds - lastPartialAt >= 1.0
                     if (shouldEmit) {
                         val snapshot = analyzer.snapshot()
                         if (snapshot.isNotEmpty()) {
