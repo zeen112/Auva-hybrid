@@ -1112,6 +1112,8 @@ fun NowPlayingScreen(
     lyricsUnavailable: Boolean,
     lyricsOffsetOpen: Boolean,
     onDismissLyricsOffset: () -> Unit,
+    onApplyKaraokeAudio: () -> String? = { null },
+    onRestoreKaraokeAudio: (String?) -> Unit = {},
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
     windowWidth: Dp,
     /**
@@ -1368,6 +1370,11 @@ fun NowPlayingScreen(
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
     var chordsShown by rememberSaveable { mutableStateOf(false) }
+    val karaokeMode by KaraokeModeState.enabled.collectAsStateWithLifecycle()
+    val karaokeSnapshot by KaraokeModeState.snapshot.collectAsStateWithLifecycle()
+    val karaokeToggleRequest by KaraokeModeState.toggleRequest.collectAsStateWithLifecycle()
+    var karaokeControlsVisible by rememberSaveable { mutableStateOf(true) }
+    var karaokeHandledRequest by remember { mutableIntStateOf(karaokeToggleRequest) }
     LaunchedEffect(ambientMode) {
         ambientControlsVisible = true
         if (ambientMode) {
@@ -1378,6 +1385,58 @@ fun NowPlayingScreen(
         } else if (!fullscreenRequested) {
             screenOrientation.portrait()
         }
+    }
+    val enterKaraokeMode: () -> Unit = {
+        if (song == null) return@enterKaraokeMode
+        if (!karaokeMode) {
+            KaraokeModeState.snapshot.value = KaraokeSnapshot(
+                lyricsOpen = lyricsOpen,
+                queueOpen = queueOpen,
+                chordsShown = chordsShown,
+                ambientEnabled = ambientMode,
+                previousSoundStyle = onApplyKaraokeAudio(),
+            )
+            KaraokeModeState.enabled.value = true
+        }
+        karaokeControlsVisible = true
+        if (ambientMode) AmbientModeState.disable()
+        queueOpen = false
+        lyricsOpen = true
+        lyricsControlsOpen = true
+    }
+    val exitKaraokeMode: () -> Unit = {
+        val snap = KaraokeModeState.snapshot.value
+        KaraokeModeState.enabled.value = false
+        KaraokeModeState.snapshot.value = null
+        karaokeControlsVisible = true
+        onRestoreKaraokeAudio(snap?.previousSoundStyle)
+        if (snap != null) {
+            lyricsOpen = snap.lyricsOpen
+            queueOpen = snap.queueOpen
+            chordsShown = snap.chordsShown
+            lyricsControlsOpen = snap.lyricsOpen
+            if (snap.ambientEnabled) {
+                AmbientModeState.enabled.value = true
+            } else {
+                AmbientModeState.disable()
+            }
+        }
+    }
+    LaunchedEffect(karaokeToggleRequest) {
+        if (karaokeToggleRequest == karaokeHandledRequest) return@LaunchedEffect
+        karaokeHandledRequest = karaokeToggleRequest
+        if (karaokeMode) exitKaraokeMode() else enterKaraokeMode()
+    }
+    LaunchedEffect(karaokeMode) {
+        if (karaokeMode) {
+            karaokeControlsVisible = true
+            queueOpen = false
+            lyricsOpen = true
+            lyricsControlsOpen = true
+        }
+    }
+    LaunchedEffect(song?.videoId) {
+        if (karaokeMode && song == null) exitKaraokeMode()
     }
     LaunchedEffect(ambientMode, ambientControlsVisible, showAmbientMenu, scrub.scrubbing, lyricsOpen, queueOpen) {
         if (ambientMode && ambientControlsVisible && !showAmbientMenu && !scrub.scrubbing && !queueOpen) {
@@ -1719,6 +1778,15 @@ fun NowPlayingScreen(
     // nothing to reach for without scrolling up first.
     LaunchedEffect(lyricsOpen) {
         if (lyricsOpen) lyricsControlsOpen = true
+    }
+    LaunchedEffect(karaokeMode, karaokeControlsVisible, showAmbientMenu, scrub.scrubbing, lyricsOpen, queueOpen) {
+        if (karaokeMode && karaokeControlsVisible && !showAmbientMenu && !scrub.scrubbing && !queueOpen) {
+            delay(3500)
+            karaokeControlsVisible = false
+        }
+    }
+    LaunchedEffect(karaokeMode, lyricsOpen) {
+        if (karaokeMode && !lyricsOpen) exitKaraokeMode()
     }
     // How collapsed the sleeve is, whichever surface asked for it — one 420ms
     // ease for the queue and the lyrics both.
@@ -4963,7 +5031,7 @@ fun NowPlayingScreen(
                         // as it is on, and a scroll that would reveal it is refused
                         // (see [LyricsPanel]'s bottom-half tap), so nothing brings the
                         // player back under somebody choosing lines.
-                        visible = !lyricPicker.picking &&
+                        visible = !karaokeMode && !lyricPicker.picking &&
                             (!lyricsOpen || lyricsControlsOpen) &&
                             (!queueOpen || (queueControlsOpen && !queueSelection.active)) &&
                             (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
@@ -5126,6 +5194,55 @@ fun NowPlayingScreen(
                             }
 
                             playerActions()
+                        }
+                    }
+                    if (karaokeMode) {
+                        val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+                        val karaokeBarAlpha by animateFloatAsState(
+                            targetValue = if (karaokeControlsVisible) 1f else 0.18f,
+                            animationSpec = if (reduceAnimation) snap() else tween(if (karaokeControlsVisible) 220 else 320),
+                            label = "karaokeBarAlpha",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(karaokeMode) {
+                                    detectTapGestures { karaokeControlsVisible = !karaokeControlsVisible }
+                                }
+                                .padding(top = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.karaoke_mode),
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .graphicsLayer { alpha = karaokeBarAlpha }
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircleGlyph(
+                                    icon = if (karaokeControlsVisible) Icons.Rounded.Close else Icons.Rounded.Fullscreen,
+                                    contentDescription = stringResource(if (karaokeControlsVisible) Res.string.karaoke_mode_exit else Res.string.karaoke_mode),
+                                    onClick = { if (karaokeControlsVisible) exitKaraokeMode() else karaokeControlsVisible = true },
+                                    haptic = Haptic.Tap,
+                                )
+                                TransportRow(
+                                    isPlaying = isPlaying,
+                                    isLoading = isLoading || audioVersionSwitching,
+                                    previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                                    nextEnabled = !controlsLocked && hasNext,
+                                    onPrevious = onPrevious,
+                                    onPlayPause = onPlayPause,
+                                    onNext = onNext,
+                                    compact = true,
+                                    animationsActive = karaokeControlsVisible && !reduceAnimation,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(18.dp))

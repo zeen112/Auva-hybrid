@@ -2587,6 +2587,16 @@ private fun BitChordApp(
             // the parameter.
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onCloseMenu = { songActions = null },
+            onApplyKaraokeAudio = {
+                val prev = com.music.bitchord.playback.SoundStyleState.style.value
+                com.music.bitchord.playback.SoundStyleState.select(com.music.bitchord.playback.SoundStyle.KARAOKE)
+                prev.name
+            },
+            onRestoreKaraokeAudio = { name ->
+                val style = runCatching { name?.let { com.music.bitchord.playback.SoundStyle.valueOf(it) } }.getOrNull()
+                    ?: com.music.bitchord.playback.SoundStyle.NORMAL
+                com.music.bitchord.playback.SoundStyleState.select(style)
+            },
             onLiveCanvasChanged = { playerLiveCanvas = it },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
@@ -5325,6 +5335,11 @@ private fun BitChordApp(
                 onToggleLike = { toggleLikeOf(song) },
                 ambientModeActive = ambientModeActive,
                 onToggleAmbientMode = { com.music.bitchord.ui.player.AmbientModeState.toggle() },
+                onToggleKaraokeMode = {
+                    com.music.bitchord.ui.player.KaraokeModeState.requestToggle()
+                    songActions = null
+                },
+                karaokeModeActive = com.music.bitchord.ui.player.KaraokeModeState.enabled.collectAsStateWithLifecycle().value,
                 onToggleDislike = {
                     val previousStatus = viewModel.toggleDislike(song.videoId)
                     if (

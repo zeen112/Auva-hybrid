@@ -112,6 +112,8 @@
     <string name="chord_simplify">Simplify</string>
     <string name="ambient_mode">Ambient mode</string>
     <string name="ambient_exit">Exit ambient mode</string>
+    <string name="karaoke_mode">Karaoke mode</string>
+    <string name="karaoke_mode_exit">Exit karaoke mode</string>
     <string name="ambient_left_panel">Ambient left panel</string>
     <string name="ambient_content">Ambient display</string>
     <string name="ambient_clock_style">Clock style</string>

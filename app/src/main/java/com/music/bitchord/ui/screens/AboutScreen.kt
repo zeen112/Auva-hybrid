@@ -14,6 +14,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.painterResource
@@ -21,6 +32,8 @@ import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.ic_logo
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +75,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.luminance
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
@@ -77,10 +94,14 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Tentang Auva: identitas, pembaruan, dan dukungan.
@@ -106,185 +127,296 @@ fun AboutScreen(
     val cardShape = RoundedCornerShape(24.dp)
     val cardColor = MaterialTheme.colorScheme.surfaceVariant
     val notifyOnUpdate by AppSettings.updateNotifications.collectAsStateWithLifecycle()
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     var showSupport by remember { mutableStateOf(false) }
     val abi = rememberAbiLabel()
+    val scrollState = rememberScrollState()
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            delay(1_000)
+        }
+    }
+    val timeLabel = remember(now) { now.format(DateTimeFormatter.ofPattern("HH:mm")) }
+    val dateLabel = remember(now) {
+        now.format(DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.forLanguageTag("id-ID")))
+    }
+    val statusLabel = notice?.takeIf { it.isNotBlank() } ?: "Auva siap diperbarui kapan saja"
     if (notice != null) {
         LaunchedEffect(notice) {
-            kotlinx.coroutines.delay(2_600)
+            delay(2_600)
             onNoticeDismiss()
         }
     }
 
-    Column(
+    val motionEnabled = !reduceAnimation && !reduceDynamicBlur
+    val motionTransition = rememberInfiniteTransition(label = "aboutMesh")
+    val meshShift by if (motionEnabled) {
+        motionTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "meshShift",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+    val meshShift2 by if (motionEnabled) {
+        motionTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "meshShift2",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+    val headerAlpha by remember {
+        derivedStateOf { (1f - (scrollState.value / 420f)).coerceIn(0.82f, 1f) }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(horizontal = 20.dp),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        AboutAmbientBackground(
+            enabled = motionEnabled,
+            shift = meshShift,
+            shift2 = meshShift2,
+            dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(contentPadding)
+                .padding(horizontal = 20.dp),
         ) {
-            IconButton(
-                onClick = onBack,
+            Row(
                 modifier = Modifier
-                    .size(44.dp)
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                        CircleShape,
-                    ),
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = headerAlpha },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowBack,
-                    contentDescription = "Kembali",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = "Tentang Auva",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = version,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        IdentityPlate(version = version, abi = abi)
-
-        Spacer(Modifier.height(22.dp))
-
-        SectionLabel("Pembaruan")
-        Spacer(Modifier.height(8.dp))
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = cardShape,
-            color = cardColor,
-        ) {
-            Column {
-                Row(
+                IconButton(
+                    onClick = onBack,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onCheckUpdate)
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .size(44.dp)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            CircleShape,
+                        ),
                 ) {
                     Icon(
-                        imageVector = SfIcons.Cloud,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.ArrowBack,
+                        contentDescription = "Kembali",
                         tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(22.dp),
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = "Tentang Auva",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                AnimatedValuePill(text = version)
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            StaggeredReveal(visible = true, index = 0, reduceMotion = !motionEnabled) {
+                LiveStatusCard(
+                    timeLabel = timeLabel,
+                    dateLabel = dateLabel,
+                    statusLabel = statusLabel,
+                    version = version,
+                    abi = abi,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            StaggeredReveal(visible = true, index = 1, reduceMotion = !motionEnabled) {
+                IdentityPlate(
+                    version = version,
+                    abi = abi,
+                    motionEnabled = motionEnabled,
+                    shift = meshShift,
+                    shift2 = meshShift2,
+                    scrollOffset = scrollState.value,
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            StaggeredReveal(visible = true, index = 2, reduceMotion = !motionEnabled) {
+                SectionLabel("Pembaruan")
+            }
+            Spacer(Modifier.height(8.dp))
+            StaggeredReveal(visible = true, index = 3, reduceMotion = !motionEnabled) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = cardShape,
+                    tint = cardColor,
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onCheckUpdate)
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = SfIcons.Cloud,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Periksa pembaruan",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                AnimatedContent(
+                                    targetState = "Auva $version · $abi",
+                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                                    label = "versionStatus",
+                                ) { target ->
+                                    Text(
+                                        text = target,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { AppSettings.setUpdateNotifications(!notifyOnUpdate) }
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Notifications,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Beri tahu saat ada pembaruan",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            IosSwitch(
+                                checked = notifyOnUpdate,
+                                onCheckedChange = AppSettings::setUpdateNotifications,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            StaggeredReveal(visible = true, index = 4, reduceMotion = !motionEnabled) {
+                SectionLabel("Dukungan")
+            }
+            Spacer(Modifier.height(8.dp))
+            StaggeredReveal(visible = true, index = 5, reduceMotion = !motionEnabled) {
+                val supportInteraction = remember { MutableInteractionSource() }
+                val supportPressed by supportInteraction.collectIsPressedAsState()
+                val supportScale by animateFloatAsState(
+                    targetValue = if (supportPressed && motionEnabled) 0.985f else 1f,
+                    animationSpec = tween(140),
+                    label = "supportScale",
+                )
+                Button(
+                    onClick = { showSupport = true },
+                    interactionSource = supportInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .graphicsLayer {
+                            scaleX = supportScale
+                            scaleY = supportScale
+                        }
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.65f),
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+                                ),
+                            ),
+                            RoundedCornerShape(50),
+                        ),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF5F4F0),
+                        contentColor = Color(0xFF121212),
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(horizontalAlignment = Alignment.Start) {
                         Text(
-                            text = "Periksa pembaruan",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            text = "Traktir kopi",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Auva $version · $abi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Dukung pengembangan Auva",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF121212).copy(alpha = 0.55f),
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { AppSettings.setUpdateNotifications(!notifyOnUpdate) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Notifications,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "Beri tahu saat ada pembaruan",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    IosSwitch(
-                        checked = notifyOnUpdate,
-                        onCheckedChange = AppSettings::setUpdateNotifications,
-                    )
                 }
             }
-        }
 
-        Spacer(Modifier.height(22.dp))
-
-        SectionLabel("Dukungan")
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { showSupport = true },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp),
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFF5F4F0),
-                contentColor = Color(0xFF121212),
-            ),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Favorite,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.Start) {
+            Spacer(Modifier.height(26.dp))
+            StaggeredReveal(visible = true, index = 6, reduceMotion = !motionEnabled) {
                 Text(
-                    text = "Traktir kopi",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Dukung pengembangan Auva",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF121212).copy(alpha = 0.55f),
+                    text = "Dibuat dengan sepenuh hati. Tanpa iklan, tanpa pelacak.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
+            Spacer(Modifier.height(24.dp))
         }
-
-        Spacer(Modifier.height(26.dp))
-        Text(
-            text = "Dibuat dengan sepenuh hati. Tanpa iklan, tanpa pelacak.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(24.dp))
-    }
 
     if (notice != null) {
         Dialog(onDismissRequest = onNoticeDismiss) {
@@ -353,6 +485,226 @@ fun AboutScreen(
 }
 
 @Composable
+private fun GlassCard(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    tint: Color = MaterialTheme.colorScheme.surfaceVariant,
+    content: @Composable () -> Unit,
+) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = if (dark) 0.28f else 0.55f),
+            Color.White.copy(alpha = if (dark) 0.08f else 0.18f),
+            Color.Transparent,
+        ),
+    )
+    Surface(
+        modifier = modifier
+            .border(1.dp, borderBrush, shape)
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (dark) 0.10f else 0.22f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    size = size.copy(height = size.height * 0.45f),
+                )
+            },
+        shape = shape,
+        color = tint.copy(alpha = if (dark) 0.72f else 0.78f),
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun StaggeredReveal(
+    visible: Boolean,
+    index: Int,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 1 else 420, delayMillis = if (reduceMotion) 0 else index * 70),
+        label = "revealAlpha$index",
+    )
+    val offsetY by animateFloatAsState(
+        targetValue = if (visible) 0f else 28f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 1 else 520, delayMillis = if (reduceMotion) 0 else index * 70),
+        label = "revealOffset$index",
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            this.alpha = alpha
+            translationY = if (reduceMotion) 0f else offsetY
+        },
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AboutAmbientBackground(
+    enabled: Boolean,
+    shift: Float,
+    shift2: Float,
+    dark: Boolean,
+) {
+    val baseA = if (dark) Color(0xFF0D0D10) else Color(0xFFF7F4EE)
+    val baseB = if (dark) Color(0xFF16120F) else Color(0xFFF0EAE1)
+    val glowA = if (dark) Color(0xFFC77B3A).copy(alpha = 0.22f) else Color(0xFFE8B07A).copy(alpha = 0.35f)
+    val glowB = if (dark) Color(0xFF6A8CFF).copy(alpha = 0.12f) else Color(0xFF8FA8FF).copy(alpha = 0.20f)
+    val glowC = if (dark) Color(0xFF5B3016).copy(alpha = 0.18f) else Color(0xFFF3D8BE).copy(alpha = 0.45f)
+    val x1 = if (enabled) (shift - 0.5f) * 140f else 0f
+    val y1 = if (enabled) (shift2 - 0.5f) * 120f else 0f
+    val x2 = if (enabled) (0.5f - shift2) * 120f else 0f
+    val y2 = if (enabled) (shift - 0.5f) * 100f else 0f
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(baseA, baseB)))) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+                .graphicsLayer {
+                    translationX = x1
+                    translationY = y1
+                    alpha = if (dark) 1f else 0.95f
+                }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(glowA, Color.Transparent),
+                        radius = 900f,
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(320.dp)
+                .graphicsLayer {
+                    translationX = x2
+                    translationY = 120f + y2
+                    alpha = if (dark) 1f else 0.9f
+                }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(glowB, Color.Transparent),
+                        radius = 700f,
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(320.dp)
+                .graphicsLayer {
+                    translationX = y2
+                    translationY = if (enabled) (0.5f - shift) * 80f else 0f
+                }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(glowC, Color.Transparent),
+                        radius = 900f,
+                    ),
+                ),
+        )
+    }
+}
+
+@Composable
+private fun AnimatedValuePill(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            label = "versionPill",
+        ) { target ->
+            Text(
+                text = target,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveStatusCard(
+    timeLabel: String,
+    dateLabel: String,
+    statusLabel: String,
+    version: String,
+    abi: String,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                AnimatedContent(
+                    targetState = timeLabel,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                    label = "clock",
+                ) { target ->
+                    Text(
+                        text = target,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "STATUS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 1.1.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.End,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Auva $version · $abi",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text.uppercase(),
@@ -368,23 +720,85 @@ private fun SectionLabel(text: String) {
  * and the developer's name set large on the gradient.
  */
 @Composable
-private fun IdentityPlate(version: String, abi: String) {
+private fun IdentityPlate(
+    version: String,
+    abi: String,
+    motionEnabled: Boolean,
+    shift: Float,
+    shift2: Float,
+    scrollOffset: Int,
+) {
+    val parallax = if (motionEnabled) -(scrollOffset * 0.12f).coerceIn(-36f, 0f) else 0f
+    val haloAlpha by animateFloatAsState(
+        targetValue = if (motionEnabled) 0.40f + (shift * 0.10f) else 0.42f,
+        animationSpec = tween(600),
+        label = "haloAlpha",
+    )
+    val haloScale by animateFloatAsState(
+        targetValue = if (motionEnabled) 1f + (shift2 * 0.06f) else 1f,
+        animationSpec = tween(600),
+        label = "haloScale",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && motionEnabled) 0.985f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "platePressScale",
+    )
+    val pressTilt by animateFloatAsState(
+        targetValue = if (pressed && motionEnabled) 0.6f else 0f,
+        animationSpec = tween(durationMillis = 140),
+        label = "platePressTilt",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.92f)
+            .graphicsLayer {
+                translationY = parallax
+                scaleX = pressScale
+                scaleY = pressScale
+                rotationZ = -pressTilt
+            }
             .clip(RoundedCornerShape(30.dp))
+            .clickable(interactionSource = interaction, indication = null) {}
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF1A1A1F), Color(0xFF0C0C0E), Color(0xFF050506)),
                 ),
-            ),
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Transparent,
+                    ),
+                ),
+                RoundedCornerShape(30.dp),
+            )
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                    ),
+                    size = size.copy(height = size.height * 0.30f),
+                )
+            },
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(260.dp)
                 .align(Alignment.BottomCenter)
+                .graphicsLayer {
+                    scaleX = haloScale
+                    scaleY = haloScale
+                    alpha = haloAlpha + 0.55f
+                    translationX = if (motionEnabled) (shift - 0.5f) * 40f else 0f
+                }
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
@@ -395,13 +809,28 @@ private fun IdentityPlate(version: String, abi: String) {
                     ),
                 ),
         )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(180.dp)
+                .graphicsLayer {
+                    translationX = if (motionEnabled) (0.5f - shift2) * 28f else 0f
+                    translationY = if (motionEnabled) (shift - 0.5f) * 18f else 0f
+                    alpha = 0.9f
+                }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF7FA6FF).copy(alpha = 0.16f), Color.Transparent),
+                    ),
+                ),
+        )
         Row(
             Modifier
                 .align(Alignment.TopStart)
                 .padding(22.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(50))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -412,11 +841,17 @@ private fun IdentityPlate(version: String, abi: String) {
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(6.dp))
-            Text(
-                text = "· $version",
-                color = Color(0xFFF5F4F0).copy(alpha = 0.5f),
-                style = MaterialTheme.typography.labelMedium,
-            )
+            AnimatedContent(
+                targetState = "· $version",
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                label = "plateVersion",
+            ) { target ->
+                Text(
+                    text = target,
+                    color = Color(0xFFF5F4F0).copy(alpha = 0.5f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
         Row(
             Modifier
@@ -425,11 +860,16 @@ private fun IdentityPlate(version: String, abi: String) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(10, 22, 34, 22, 12).forEach { barHeight ->
+            listOf(10, 22, 34, 22, 12).forEachIndexed { index, barHeight ->
+                val wave by animateFloatAsState(
+                    targetValue = if (motionEnabled) 0.85f + (((index + 1) % 2) * 0.15f) + (shift * 0.12f) else 1f,
+                    animationSpec = tween(500),
+                    label = "wave$index",
+                )
                 Box(
                     Modifier
                         .width(5.dp)
-                        .height(barHeight.dp)
+                        .height((barHeight * wave).dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFFF5F4F0).copy(alpha = 0.9f)),
                 )

@@ -818,6 +818,8 @@
     <string name="sound_style_concert_sub">Seperti di aula besar</string>
     <string name="sound_style_karaoke">Karaoke</string>
     <string name="sound_style_karaoke_sub">Vokal tengah diredam — cocok untuk bernyanyi</string>
+    <string name="karaoke_mode">Mode karaoke</string>
+    <string name="karaoke_mode_exit">Keluar mode karaoke</string>
     <string name="sound_style_bit_perfect_title">Bit perfect is on</string>
     <string name="sound_style_bit_perfect_message">Sound styles use DSP that cannot run on the bit-perfect path. Turn Bit perfect off to use them.</string>
     <string name="sound_style_bit_perfect_disable">Turn Bit perfect off</string>

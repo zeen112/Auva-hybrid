@@ -299,4 +299,6 @@
     <string name="home_memory_cards">Kartu Kenangan</string>
     <string name="home_memory_cards_line">Foto &amp; catatan yang ditempel ke lagu</string>
     <string name="home_memory_due">%1$d untuk dikenang hari ini</string>
+    <string name="karaoke_mode">Mode karaoke</string>
+    <string name="karaoke_mode_exit">Keluar mode karaoke</string>
 </resources>

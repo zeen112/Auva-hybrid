@@ -108,6 +108,8 @@
     <string name="chord_simplify">Sederhanakan</string>
     <string name="ambient_mode">Mode ambient</string>
     <string name="ambient_exit">Keluar mode ambient</string>
+    <string name="karaoke_mode">Mode karaoke</string>
+    <string name="karaoke_mode_exit">Keluar mode karaoke</string>
     <string name="ambient_left_panel">Panel kiri ambient</string>
     <string name="ambient_content">Tampilan ambient</string>
     <string name="ambient_clock_style">Gaya jam</string>

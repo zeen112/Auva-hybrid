@@ -202,6 +202,7 @@ object SfIcons {
     val AddToPlaylist: ImageVector = Icons.Rounded.PlaylistAdd
     val Album: ImageVector = Icons.Rounded.Album
     val Artist: ImageVector = Icons.Rounded.Mic
+    val Mic: ImageVector = Icons.Rounded.Mic
     val Bug: ImageVector = Icons.Rounded.BugReport
     val Close: ImageVector = Icons.Rounded.Close
     val Downloaded: ImageVector = Icons.Rounded.CheckCircle

@@ -199,6 +199,8 @@ fun SongActionsMenu(
      * Null hides the row.
      */
     onCreateMemoryCard: (() -> Unit)? = null,
+    onToggleKaraokeMode: (() -> Unit)? = null,
+    karaokeModeActive: Boolean = false,
     /**
      * True while a lookup for this track's album/artist ids is still in
      * flight, so it isn't yet known whether "Open album" and "Open artist"
@@ -412,7 +414,7 @@ fun SongActionsMenu(
         // about the song as a thing in a library.
         val hasPlayerActions = showSleepTimer || onOpenSuasana != null || onCreateMemoryCard != null ||
             onLyricsOffset != null || onAutomixOverview != null || onOpenPoster != null ||
-            onTogglePinSong != null || onCopyLog != null || onToggleAmbientMode != null
+            onTogglePinSong != null || onCopyLog != null || onToggleAmbientMode != null || onToggleKaraokeMode != null
         if (hasPlayerActions) {
             if (startsGroup()) IosMenuSeparator()
             val soundStyle by com.music.bitchord.playback.SoundStyleState.style.collectAsStateWithLifecycle()
@@ -461,6 +463,14 @@ fun SongActionsMenu(
                 ActionRow(
                     icon = SfIcons.Album,
                     label = stringResource(R.string.memory_card_create),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onToggleKaraokeMode?.let {
+                ActionRow(
+                    icon = SfIcons.Mic,
+                    label = stringResource(if (karaokeModeActive) R.string.karaoke_mode_exit else R.string.karaoke_mode),
                     accent = palette.accent,
                     onClick = it,
                 )
