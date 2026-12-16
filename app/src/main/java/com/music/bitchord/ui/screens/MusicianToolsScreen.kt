@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateBottomPadding
+import androidx.compose.foundation.layout.calculateTopPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -157,12 +159,19 @@ fun MusicianToolsScreen(
     val libraryDoctorState = rememberLibraryDoctorState()
     val selfScrolling = tab == ToolTab.LYRIC_SYNC || tab == ToolTab.STEM ||
         tab == ToolTab.TASTE || tab == ToolTab.COMMUNITY_CHORDS
+    val topPadding = contentPadding.calculateTopPadding()
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    val bottomInset = PaddingValues(bottom = bottomPadding + 14.dp)
     Column(
         modifier = modifier
             .fillMaxSize()
             .then(if (selfScrolling) Modifier else Modifier.verticalScroll(rememberScrollState()))
-            .padding(contentPadding)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(top = topPadding)
+            .padding(horizontal = 20.dp)
+            .then(
+                if (selfScrolling) Modifier.padding(top = 14.dp)
+                else Modifier.padding(top = 14.dp, bottom = bottomPadding + 14.dp),
+            ),
     ) {
         GlassPanel(shape = RoundedCornerShape(32.dp)) {
             Box(
@@ -261,18 +270,18 @@ fun MusicianToolsScreen(
                     lines = lyrics.orEmpty(),
                     positionMs = positionMs,
                     onSeek = onSeek,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = bottomInset,
                 )
                 ToolTab.STEM -> StemStudioScreen(
                     song = currentSong,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = bottomInset,
                 )
                 ToolTab.TASTE -> TasteMatchScreen(
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = bottomInset,
                 )
                 ToolTab.COMMUNITY_CHORDS -> CommunityChordsScreen(
                     song = currentSong,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = bottomInset,
                 )
             }
         }
