@@ -1386,8 +1386,11 @@ fun NowPlayingScreen(
             screenOrientation.portrait()
         }
     }
-    val enterKaraokeMode: () -> Unit = {
-        if (song == null) return@enterKaraokeMode
+    var lyricsControlsOpen by remember {
+        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
+    }
+    val enterKaraokeMode: () -> Unit = enter@{
+        if (song == null) return@enter
         if (!karaokeMode) {
             KaraokeModeState.snapshot.value = KaraokeSnapshot(
                 lyricsOpen = lyricsOpen,
@@ -1481,9 +1484,6 @@ fun NowPlayingScreen(
     LaunchedEffect(lyricsOpen) { if (!lyricsOpen) lyricsScrolling = false }
     LaunchedEffect(queueOpen) { if (!queueOpen) queueScrolling = false }
     val panelScrolling = lyricsScrolling || queueScrolling
-    var lyricsControlsOpen by remember {
-        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
-    }
     LaunchedEffect(ambientMode) {
         if (!ambientMode) showAmbientMenu = false
     }
