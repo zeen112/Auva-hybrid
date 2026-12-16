@@ -123,9 +123,7 @@ jobs:
               [ -f "$f" ] || continue
               dir=$(dirname "$f")
               base=$(basename "$f" .apk)
-              if echo "$base" | grep -qi "dev"; then
-                mv "$f" "$dir/$base.apk"
-              else
+              if ! echo "$base" | grep -qi "dev"; then
                 mv "$f" "$dir/${base}-dev.apk"
               fi
             done
