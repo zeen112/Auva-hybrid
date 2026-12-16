@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1409,7 +1410,7 @@ fun NowPlayingScreen(
                 ambientEnabled = ambientMode,
                 previousSoundStyle = onApplyKaraokeAudio(),
                 originalSong = song,
-                originalPositionMs = position.valueMs(),
+                originalPositionMs = position.positionMs,
             )
             KaraokeModeState.enabled.value = true
         }
