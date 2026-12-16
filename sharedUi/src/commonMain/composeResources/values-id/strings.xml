@@ -301,4 +301,12 @@
     <string name="home_memory_due">%1$d untuk dikenang hari ini</string>
     <string name="karaoke_mode">Mode karaoke</string>
     <string name="karaoke_mode_exit">Keluar mode karaoke</string>
+    <string name="karaoke_searching">Mencari versi karaoke…</string>
+    <string name="karaoke_official">Memutar versi karaoke resmi</string>
+    <string name="karaoke_separating">Memisahkan vokal…</string>
+    <string name="karaoke_ready">Instrumental siap</string>
+    <string name="karaoke_failed">Karaoke tidak tersedia</string>
+    <string name="karaoke_cache">Cache karaoke</string>
+    <string name="karaoke_cache_keep">Simpan untuk offline</string>
+    <string name="karaoke_cache_clear">Hapus cache</string>
 </resources>

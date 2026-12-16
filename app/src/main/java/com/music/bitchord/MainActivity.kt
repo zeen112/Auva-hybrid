@@ -154,6 +154,9 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.player.KaraokeModeState
+import com.music.bitchord.ui.player.KaraokePhase
+import com.music.bitchord.playback.stems.KaraokeModeManager
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutVideos
@@ -2547,6 +2550,52 @@ private fun BitChordApp(
         )
     }
 
+    val karaokeManager = remember(context.applicationContext) {
+        KaraokeModeManager(
+            context = context.applicationContext,
+            controllerProvider = { controller },
+            currentSongProvider = { player.song },
+            positionProvider = { controller?.currentPosition ?: player.position.valueMs() },
+            onSwitchToLocalInstrumental = { path, posMs ->
+                val p = controller ?: return@KaraokeModeManager
+                val current = p.currentMediaItem?.toSong() ?: return@KaraokeModeManager
+                val localSong = current.copy(
+                    videoId = "karaoke:${current.videoId}",
+                    localUri = "file://$path",
+                    localPath = path,
+                    queueTier = current.queueTier,
+                    queueEntryId = current.queueEntryId,
+                    radioName = current.radioName,
+                    playbackSource = current.playbackSource,
+                    playbackSourceType = current.playbackSourceType,
+                    playbackSourceId = current.playbackSourceId,
+                    isVideo = false,
+                )
+                val idx = p.currentMediaItemIndex
+                if (idx >= 0) {
+                    p.replaceMediaItem(idx, localSong.toMediaItem())
+                    p.seekTo(idx, posMs.coerceAtLeast(0L))
+                    p.playWhenReady = true
+                    p.prepare()
+                }
+            },
+            onRestoreLocalPlayback = { original, posMs ->
+                val p = controller ?: return@KaraokeModeManager
+                val idx = p.currentMediaItemIndex
+                if (idx >= 0) {
+                    p.replaceMediaItem(idx, original.toMediaItem())
+                    p.seekTo(idx, posMs.coerceAtLeast(0L))
+                    p.playWhenReady = true
+                    p.prepare()
+                }
+            },
+        )
+    }
+    LaunchedEffect(Unit) { karaokeManager.refreshCacheBytes() }
+    val karaokeDeleteRequest by com.music.bitchord.ui.player.KaraokeModeState.deleteCacheRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(karaokeDeleteRequest) {
+        if (karaokeDeleteRequest > 0) karaokeManager.deleteCache()
+    }
     // The player's whole parameter list, kept apart from the sheet that
     // mounts it so the sheet's own setup reads on its own.
     val nowPlaying: @Composable (Song) -> Unit = { song ->
@@ -2589,7 +2638,6 @@ private fun BitChordApp(
             onCloseMenu = { songActions = null },
             onApplyKaraokeAudio = {
                 val prev = com.music.bitchord.playback.SoundStyleState.style.value
-                com.music.bitchord.playback.SoundStyleState.select(com.music.bitchord.playback.SoundStyle.KARAOKE)
                 prev.name
             },
             onRestoreKaraokeAudio = { name ->
@@ -2597,6 +2645,9 @@ private fun BitChordApp(
                     ?: com.music.bitchord.playback.SoundStyle.NORMAL
                 com.music.bitchord.playback.SoundStyleState.select(style)
             },
+            onEnterKaraoke = { karaokeManager.enter() },
+            onExitKaraoke = { karaokeManager.exit() },
+            onDeleteKaraokeCache = { karaokeManager.deleteCache() },
             onLiveCanvasChanged = { playerLiveCanvas = it },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,

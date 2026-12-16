@@ -84,6 +84,8 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
@@ -1114,6 +1116,9 @@ fun NowPlayingScreen(
     onDismissLyricsOffset: () -> Unit,
     onApplyKaraokeAudio: () -> String? = { null },
     onRestoreKaraokeAudio: (String?) -> Unit = {},
+    onEnterKaraoke: () -> Unit = {},
+    onExitKaraoke: () -> Unit = {},
+    onDeleteKaraokeCache: () -> Unit = {},
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
     windowWidth: Dp,
     /**
@@ -1373,6 +1378,11 @@ fun NowPlayingScreen(
     val karaokeMode by KaraokeModeState.enabled.collectAsStateWithLifecycle()
     val karaokeSnapshot by KaraokeModeState.snapshot.collectAsStateWithLifecycle()
     val karaokeToggleRequest by KaraokeModeState.toggleRequest.collectAsStateWithLifecycle()
+    val karaokePhase by KaraokeModeState.phase.collectAsStateWithLifecycle()
+    val karaokeStatus by KaraokeModeState.statusText.collectAsStateWithLifecycle()
+    val karaokeProgress by KaraokeModeState.separationProgress.collectAsStateWithLifecycle()
+    val karaokeCacheBytes by KaraokeModeState.cacheBytes.collectAsStateWithLifecycle()
+    val karaokeKeepCache by KaraokeModeState.keepCache.collectAsStateWithLifecycle()
     var karaokeControlsVisible by rememberSaveable { mutableStateOf(true) }
     var karaokeHandledRequest by remember { mutableIntStateOf(karaokeToggleRequest) }
     LaunchedEffect(ambientMode) {
@@ -1398,6 +1408,8 @@ fun NowPlayingScreen(
                 chordsShown = chordsShown,
                 ambientEnabled = ambientMode,
                 previousSoundStyle = onApplyKaraokeAudio(),
+                originalSong = song,
+                originalPositionMs = position.valueMs(),
             )
             KaraokeModeState.enabled.value = true
         }
@@ -1406,9 +1418,11 @@ fun NowPlayingScreen(
         queueOpen = false
         lyricsOpen = true
         lyricsControlsOpen = true
+        onEnterKaraoke()
     }
     val exitKaraokeMode: () -> Unit = {
         val snap = KaraokeModeState.snapshot.value
+        onExitKaraoke()
         KaraokeModeState.enabled.value = false
         KaraokeModeState.snapshot.value = null
         karaokeControlsVisible = true
@@ -5213,11 +5227,26 @@ fun NowPlayingScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = stringResource(Res.string.karaoke_mode),
-                                color = Color.White.copy(alpha = 0.72f),
+                                text = karaokeStatus ?: stringResource(Res.string.karaoke_mode),
+                                color = Color.White.copy(alpha = 0.82f),
                                 style = MaterialTheme.typography.labelLarge,
                             )
-                            Spacer(Modifier.height(10.dp))
+                            if (karaokePhase == KaraokePhase.SEPARATING || karaokePhase == KaraokePhase.FALLBACK_LOCAL) {
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { (karaokeProgress ?: 0f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    trackColor = Color.White.copy(alpha = 0.18f),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "${(((karaokeProgress ?: 0f).coerceIn(0f, 1f)) * 100).toInt()}%",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier
                                     .graphicsLayer { alpha = karaokeBarAlpha }
@@ -5242,6 +5271,30 @@ fun NowPlayingScreen(
                                     compact = true,
                                     animationsActive = karaokeControlsVisible && !reduceAnimation,
                                 )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${stringResource(Res.string.karaoke_cache)}: ${formatKaraokeCacheBytes(karaokeCacheBytes)}",
+                                    color = Color.White.copy(alpha = 0.58f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { onDeleteKaraokeCache(); com.music.bitchord.ui.player.KaraokeModeState.requestDeleteCache() }, enabled = karaokeControlsVisible) {
+                                        Text(stringResource(Res.string.karaoke_cache_clear), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text(stringResource(Res.string.karaoke_cache_keep), color = Color.White.copy(alpha = 0.58f), style = MaterialTheme.typography.labelSmall)
+                                    Spacer(Modifier.width(6.dp))
+                                    Switch(
+                                        checked = karaokeKeepCache,
+                                        onCheckedChange = { KaraokeModeState.keepCache.value = it },
+                                        enabled = karaokeControlsVisible,
+                                    )
+                                }
                             }
                         }
                     }
@@ -5323,4 +5376,11 @@ private suspend fun AwaitPointerEventScope.dragQueueIn(
     }
     onHold(false)
     onSettle(open)
+}
+
+
+private fun formatKaraokeCacheBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024f * 1024f)
+    return if (mb >= 10f) "${mb.toInt()} MB" else String.format(java.util.Locale.US, "%.1f MB", mb)
 }
