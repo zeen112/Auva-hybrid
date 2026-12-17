@@ -9,6 +9,7 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.SoundStyle
 import com.music.bitchord.playback.SoundStyleState
@@ -137,7 +138,7 @@ class KaraokeModeManager(
             "$title instrumental $artist".trim(),
             "$title off vocal $artist".trim(),
         )
-        val sourceDuration = song.durationMs.takeIf { it > 0L }
+        val sourceDuration = song.durationMillis().takeIf { it > 0L }
         for (query in queries) {
             val page = YtMusicRepository.searchPage(query, com.music.bitchord.data.model.SearchFilter.SONGS).getOrNull() ?: continue
             val candidates = page.rows.mapNotNull { row ->
@@ -164,7 +165,7 @@ class KaraokeModeManager(
         val marker = hay.contains("karaoke") || hay.contains("instrumental") || hay.contains("off vocal") || hay.contains("no vocal") || hay.contains("backing track")
         val bad = hay.contains("cover") || hay.contains("reaction") || hay.contains("tutorial") || hay.contains("lesson")
         val notLiveCover = (!hay.contains("live") || sourceTitle.contains("live")) && !bad
-        val durationOk = durationClose(source.durationMs, candidate.durationMs)
+        val durationOk = durationClose(source.durationMillis(), candidate.durationMillis())
         return hasTitle && marker && notLiveCover && durationOk
     }
 
@@ -179,8 +180,8 @@ class KaraokeModeManager(
         if (hay.contains("lyrics")) score += 2
         if (hay.contains("live")) score += 4
         if (hay.contains("cover")) score += 6
-        val sd = sourceDuration ?: source.durationMs
-        val cd = candidate.durationMs
+        val sd = sourceDuration ?: source.durationMillis()
+        val cd = candidate.durationMillis()
         if (sd > 0 && cd > 0) {
             val diff = kotlin.math.abs(sd - cd)
             score += (diff / 5000L).toInt().coerceAtMost(20)
