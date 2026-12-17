@@ -1463,12 +1463,14 @@ fun NowPlayingScreen(
         }
     }
     val chordTracks by ChordTimelineStore.byTrack.collectAsStateWithLifecycle()
-    val chordAnalyzing by ChordTimelineStore.analyzing.collectAsStateWithLifecycle()
+    val chordProgress by ChordTimelineStore.progress.collectAsStateWithLifecycle()
     val currentChords = if (chordsShown && lyricsOpen) chordTracks[song.videoId].orEmpty() else emptyList()
+    val chordProgressValue = chordProgress[song.videoId]
     val chordStatus = when {
         !chordsShown || !lyricsOpen -> null
-        chordAnalyzing.contains(song.videoId) && currentChords.isEmpty() -> stringResource(Res.string.chord_analyzing)
-        else -> null
+        currentChords.isNotEmpty() -> null
+        chordProgressValue != null -> "${stringResource(Res.string.chord_analyzing)} ${(chordProgressValue * 100).toInt().coerceIn(0, 99)}%"
+        else -> stringResource(Res.string.chord_analyzing)
     }
     LaunchedEffect(song.videoId) { chordsShown = false }
     LaunchedEffect(lyricsOpen, song.videoId) {

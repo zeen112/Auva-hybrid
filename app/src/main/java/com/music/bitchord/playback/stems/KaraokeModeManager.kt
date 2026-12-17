@@ -39,11 +39,13 @@ class KaraokeModeManager(
         val song = currentSongProvider() ?: run {
             KaraokeModeState.phase.value = KaraokePhase.FAILED
             KaraokeModeState.statusText.value = "Tidak ada lagu aktif"
+            SoundStyleState.select(SoundStyle.KARAOKE)
             return
         }
         if (song.videoId.startsWith("karaoke:")) {
             KaraokeModeState.phase.value = KaraokePhase.READY_LOCAL
             KaraokeModeState.statusText.value = "Instrumental aktif"
+            SoundStyleState.select(SoundStyle.NORMAL)
             return
         }
         val position = positionProvider().coerceAtLeast(0L)
@@ -56,7 +58,9 @@ class KaraokeModeManager(
         KaraokeModeState.instrumentalUri.value = null
         KaraokeModeState.separationProgress.value = null
         KaraokeModeState.phase.value = KaraokePhase.SEARCHING
-        KaraokeModeState.statusText.value = "Mencari versi karaoke…"
+        val bitPerfectActive = AppSettings.bitPerfectMode.value != com.music.bitchord.data.settings.BitPerfectMode.OFF
+        KaraokeModeState.statusText.value = if (bitPerfectActive) "Mencari versi karaoke… (bit-perfect aktif, DSP karaoke dilewati)" else "Mencari versi karaoke…"
+        SoundStyleState.select(SoundStyle.KARAOKE)
         refreshCacheBytes()
         job?.cancel()
         job = scope.launch {
@@ -199,13 +203,17 @@ class KaraokeModeManager(
         }.getOrElse { e ->
             TrackLog.w("KaraokeMode", "separate gagal: ${e.message}")
             KaraokeModeState.phase.value = KaraokePhase.FAILED
-            KaraokeModeState.statusText.value = e.message ?: "Gagal memisahkan vokal"
+            KaraokeModeState.statusText.value = (e.message ?: "Gagal memisahkan vokal") +
+                if (AppSettings.bitPerfectMode.value != com.music.bitchord.data.settings.BitPerfectMode.OFF) " (bit-perfect aktif: efek DSP karaoke tidak bisa dipakai)" else ""
             KaraokeModeState.separationProgress.value = null
+            SoundStyleState.select(SoundStyle.KARAOKE)
             return
         }
         val out = runCatching { exportInstrumental(song, result.instrumental) }.getOrElse { e ->
             KaraokeModeState.phase.value = KaraokePhase.FAILED
             KaraokeModeState.statusText.value = e.message ?: "Gagal menyimpan instrumental"
+            KaraokeModeState.separationProgress.value = null
+            SoundStyleState.select(SoundStyle.KARAOKE)
             return
         }
         trimCache()

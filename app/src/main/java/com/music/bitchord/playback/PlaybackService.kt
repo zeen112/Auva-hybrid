@@ -1542,15 +1542,18 @@ class PlaybackService : MediaLibraryService() {
                 val startSeconds = active.currentPosition.takeIf { it > 0 }?.div(1000.0) ?: 0.0
                 chordJob = launch(Dispatchers.IO) {
                     ChordTimelineStore.markAnalyzing(videoId, true)
+                    ChordTimelineStore.setProgress(videoId, 0f)
                     try {
+                        val totalMs = (durationSeconds * 1000.0).takeIf { it > 0.0 }
                         val segments = trackAnalyzer.chordTimeline(
                             trackId = videoId,
                             uri = uri,
                             durationSeconds = durationSeconds,
                             startSeconds = startSeconds,
                             onPartial = { partial ->
-                                if (partial.isNotEmpty()) {
-                                    ChordTimelineStore.set(videoId, partial)
+                                val lastEnd = partial.lastOrNull()?.endMs?.toDouble()
+                                if (lastEnd != null && totalMs != null) {
+                                    ChordTimelineStore.setProgress(videoId, (lastEnd / totalMs).toFloat())
                                 }
                             },
                         ).orEmpty()
@@ -1560,9 +1563,11 @@ class PlaybackService : MediaLibraryService() {
                             failedAt.remove(videoId)
                         } else {
                             failedAt[videoId] = SystemClock.elapsedRealtime()
+                            ChordTimelineStore.setProgress(videoId, null)
                         }
                     } catch (_: Throwable) {
                         failedAt[videoId] = SystemClock.elapsedRealtime()
+                        ChordTimelineStore.setProgress(videoId, null)
                     } finally {
                         ChordTimelineStore.markAnalyzing(videoId, false)
                     }

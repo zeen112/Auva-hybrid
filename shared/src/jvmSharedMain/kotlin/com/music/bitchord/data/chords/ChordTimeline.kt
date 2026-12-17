@@ -20,6 +20,9 @@ object ChordTimelineStore {
     private val _analyzing = MutableStateFlow<Set<String>>(emptySet())
     val analyzing: StateFlow<Set<String>> = _analyzing.asStateFlow()
 
+    private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val progress: StateFlow<Map<String, Float>> = _progress.asStateFlow()
+
     private val _requested = MutableStateFlow<String?>(null)
     val requested: StateFlow<String?> = _requested.asStateFlow()
 
@@ -66,6 +69,7 @@ object ChordTimelineStore {
         val cached = loadCached(videoId)
         if (cached != null) {
             _byTrack.update { it + (videoId to cached) }
+            _progress.update { it - videoId }
             return
         }
         _requested.value = videoId
@@ -74,7 +78,15 @@ object ChordTimelineStore {
     fun set(videoId: String, segments: List<ChordSegment>) {
         if (videoId.isBlank()) return
         _byTrack.update { it + (videoId to segments) }
+        _progress.update { it - videoId }
         save(videoId, segments)
+    }
+
+    fun setProgress(videoId: String, value: Float?) {
+        if (videoId.isBlank()) return
+        _progress.update { map ->
+            if (value == null) map - videoId else map + (videoId to value.coerceIn(0f, 1f))
+        }
     }
 
     fun markAnalyzing(videoId: String, value: Boolean) {
@@ -82,12 +94,16 @@ object ChordTimelineStore {
         _analyzing.update { set ->
             if (value) set + videoId else set - videoId
         }
-        if (!value && _requested.value == videoId) _requested.value = null
+        if (!value) {
+            _progress.update { it - videoId }
+            if (_requested.value == videoId) _requested.value = null
+        }
     }
 
     fun clear() {
         _byTrack.value = emptyMap()
         _analyzing.value = emptySet()
+        _progress.value = emptyMap()
         _requested.value = null
     }
 }

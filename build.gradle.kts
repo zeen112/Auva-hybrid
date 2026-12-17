@@ -46,7 +46,7 @@ extra["bitchordVersionCode"] = providers.exec {
     workingDir(rootDir)
     isIgnoreExitValue = true
 }.standardOutput.asText.get().trim().toIntOrNull() ?: 43
-extra["bitchordVersionName"] = "1.32.1"
+extra["bitchordVersionName"] = "1.32.2"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
