@@ -2555,7 +2555,7 @@ private fun BitChordApp(
             context = context.applicationContext,
             controllerProvider = { controller },
             currentSongProvider = { player.song },
-            positionProvider = { controller?.currentPosition ?: player.position.valueMs() },
+            positionProvider = { controller?.currentPosition ?: player.position.positionMs },
             onSwitchToLocalInstrumental = { path, posMs ->
                 val p = controller ?: return@KaraokeModeManager
                 val current = p.currentMediaItem?.toSong() ?: return@KaraokeModeManager
