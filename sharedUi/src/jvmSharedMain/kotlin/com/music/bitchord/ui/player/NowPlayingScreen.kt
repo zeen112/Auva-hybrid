@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
@@ -1380,7 +1381,6 @@ fun NowPlayingScreen(
     val karaokeSnapshot by KaraokeModeState.snapshot.collectAsStateWithLifecycle()
     val karaokeToggleRequest by KaraokeModeState.toggleRequest.collectAsStateWithLifecycle()
     val karaokePhase by KaraokeModeState.phase.collectAsStateWithLifecycle()
-    val karaokeStatus by KaraokeModeState.statusText.collectAsStateWithLifecycle()
     val karaokeProgress by KaraokeModeState.separationProgress.collectAsStateWithLifecycle()
     val karaokeCacheBytes by KaraokeModeState.cacheBytes.collectAsStateWithLifecycle()
     val karaokeKeepCache by KaraokeModeState.keepCache.collectAsStateWithLifecycle()
@@ -5220,6 +5220,13 @@ fun NowPlayingScreen(
                             animationSpec = if (reduceAnimation) snap() else tween(if (karaokeControlsVisible) 220 else 320),
                             label = "karaokeBarAlpha",
                         )
+                        val karaokeProgressValue = (karaokeProgress ?: 0f).coerceIn(0f, 1f)
+                        val karaokeSeparating = karaokePhase == KaraokePhase.SEPARATING || karaokePhase == KaraokePhase.FALLBACK_LOCAL
+                        val karaokeIndicatorText = when {
+                            karaokePhase == KaraokePhase.PLAYING_OFFICIAL -> "Versi karaoke resmi"
+                            karaokeSeparating -> "Menghapus vokal… ${(karaokeProgressValue * 100).toInt()}%"
+                            else -> "Vokal dihapus"
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -5229,25 +5236,44 @@ fun NowPlayingScreen(
                                 .padding(top = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                text = karaokeStatus ?: stringResource(Res.string.karaoke_mode),
-                                color = Color.White.copy(alpha = 0.82f),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            if (karaokePhase == KaraokePhase.SEPARATING || karaokePhase == KaraokePhase.FALLBACK_LOCAL) {
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { (karaokeProgress ?: 0f).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    trackColor = Color.White.copy(alpha = 0.18f),
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MicOff,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(14.dp),
                                 )
-                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "${(((karaokeProgress ?: 0f).coerceIn(0f, 1f)) * 100).toInt()}%",
-                                    color = Color.White.copy(alpha = 0.65f),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = karaokeIndicatorText,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
                                 )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                                    .height(3.dp),
+                            ) {
+                                if (karaokeSeparating) {
+                                    LinearProgressIndicator(
+                                        progress = { karaokeProgressValue },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(999.dp)),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        trackColor = Color.White.copy(alpha = 0.18f),
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Row(
