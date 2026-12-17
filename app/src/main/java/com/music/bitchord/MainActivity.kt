@@ -2550,7 +2550,7 @@ private fun BitChordApp(
         )
     }
 
-    val karaokeManager = remember(context.applicationContext) {
+    val karaokeManager = remember(context.applicationContext, scope) {
         KaraokeModeManager(
             context = context.applicationContext,
             controllerProvider = { controller },
@@ -2587,6 +2587,49 @@ private fun BitChordApp(
                     p.seekTo(idx, posMs.coerceAtLeast(0L))
                     p.playWhenReady = true
                     p.prepare()
+                }
+            },
+            onPlayOfficial = { target, posMs ->
+                scope.launch {
+                    val original = com.music.bitchord.ui.player.KaraokeModeState.snapshot.value?.originalSong
+                    val tagged = target.copy(
+                        queueTier = original?.queueTier ?: target.queueTier,
+                        playbackSource = "Karaoke",
+                        playbackSourceType = com.music.bitchord.data.model.PlaybackSourceType.SHARED_LINK,
+                        playbackSourceId = original?.videoId ?: target.videoId,
+                    )
+                    playFrom(listOf(tagged), 0, QueueSource("Karaoke", com.music.bitchord.data.model.PlaybackSourceType.SHARED_LINK, tagged.videoId))
+                    var tries = 0
+                    while (tries < 30) {
+                        kotlinx.coroutines.delay(150)
+                        val c = controller ?: break
+                        val cur = c.currentMediaItem?.mediaId
+                        if (cur == tagged.videoId) {
+                            if (c.duration > 0L || c.isPlaying || c.playbackState >= androidx.media3.common.Player.STATE_READY) {
+                                c.seekTo(posMs.coerceAtLeast(0L))
+                                break
+                            }
+                        }
+                        tries++
+                    }
+                }
+            },
+            onRestoreOriginal = { original, posMs ->
+                scope.launch {
+                    playFrom(listOf(original), 0, QueueSource("Karaoke", com.music.bitchord.data.model.PlaybackSourceType.SHARED_LINK, original.videoId))
+                    var tries = 0
+                    while (tries < 30) {
+                        kotlinx.coroutines.delay(150)
+                        val c = controller ?: break
+                        val cur = c.currentMediaItem?.mediaId
+                        if (cur == original.videoId) {
+                            if (c.duration > 0L || c.isPlaying || c.playbackState >= androidx.media3.common.Player.STATE_READY) {
+                                c.seekTo(posMs.coerceAtLeast(0L))
+                                break
+                            }
+                        }
+                        tries++
+                    }
                 }
             },
         )

@@ -5222,10 +5222,14 @@ fun NowPlayingScreen(
                         )
                         val karaokeProgressValue = (karaokeProgress ?: 0f).coerceIn(0f, 1f)
                         val karaokeSeparating = karaokePhase == KaraokePhase.SEPARATING || karaokePhase == KaraokePhase.FALLBACK_LOCAL
+                        val karaokePreparing = karaokePhase == KaraokePhase.SEARCHING
+                        val karaokeStatus by KaraokeModeState.statusText.collectAsStateWithLifecycle()
                         val karaokeIndicatorText = when {
-                            karaokePhase == KaraokePhase.PLAYING_OFFICIAL -> "Versi karaoke resmi"
+                            karaokePhase == KaraokePhase.SEARCHING -> karaokeStatus ?: "Mencari/menyiapkan karaoke…"
+                            karaokePhase == KaraokePhase.PLAYING_OFFICIAL -> karaokeStatus ?: "Versi karaoke resmi"
                             karaokeSeparating -> "Menghapus vokal… ${(karaokeProgressValue * 100).toInt()}%"
-                            else -> "Vokal dihapus"
+                            karaokePhase == KaraokePhase.FAILED -> karaokeStatus ?: "Karaoke gagal disiapkan"
+                            else -> karaokeStatus ?: "Vokal dihapus"
                         }
                         Column(
                             modifier = Modifier
@@ -5267,6 +5271,14 @@ fun NowPlayingScreen(
                                 if (karaokeSeparating) {
                                     LinearProgressIndicator(
                                         progress = { karaokeProgressValue },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(999.dp)),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        trackColor = Color.White.copy(alpha = 0.18f),
+                                    )
+                                } else if (karaokePreparing) {
+                                    LinearProgressIndicator(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(RoundedCornerShape(999.dp)),
