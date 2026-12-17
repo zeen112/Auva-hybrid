@@ -139,21 +139,37 @@ class KaraokeModeManager(
             "$title off vocal $artist".trim(),
         )
         val sourceDuration = song.durationMillis().takeIf { it > 0L }
+        var looseMatch: Song? = null
         for (query in queries) {
-            val page = YtMusicRepository.searchPage(query, com.music.bitchord.data.model.SearchFilter.SONGS).getOrNull() ?: continue
-            val candidates = page.rows.mapNotNull { row ->
-                when (row) {
-                    is SearchResult.Track -> row.song
-                    is SearchResult.TopTrack -> row.song
-                    else -> null
+            for (filter in listOf(
+                com.music.bitchord.data.model.SearchFilter.VIDEOS,
+                com.music.bitchord.data.model.SearchFilter.SONGS,
+            )) {
+                val page = YtMusicRepository.searchPage(query, filter).getOrNull() ?: continue
+                val candidates = page.rows.mapNotNull { row ->
+                    when (row) {
+                        is SearchResult.Track -> row.song
+                        is SearchResult.TopTrack -> row.song
+                        else -> null
+                    }
+                }
+                candidates
+                    .filter { candidate -> isKaraokeCandidate(song, candidate) }
+                    .minByOrNull { candidate -> scoreKaraokeCandidate(song, candidate, sourceDuration) }
+                    ?.let { return it }
+                if (looseMatch == null) {
+                    looseMatch = candidates.firstOrNull { candidate ->
+                        val hay = "${candidate.title} ${candidate.artist}".lowercase(Locale.ROOT)
+                        candidate.videoId != song.videoId && (
+                            hay.contains("karaoke") || hay.contains("instrumental") ||
+                                hay.contains("off vocal") || hay.contains("no vocal") ||
+                                hay.contains("backing track")
+                            )
+                    }
                 }
             }
-            val match = candidates
-                .filter { candidate -> isKaraokeCandidate(song, candidate) }
-                .minByOrNull { candidate -> scoreKaraokeCandidate(song, candidate, sourceDuration) }
-            if (match != null) return match
         }
-        return null
+        return looseMatch
     }
 
     private fun isKaraokeCandidate(source: Song, candidate: Song): Boolean {
