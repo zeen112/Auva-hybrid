@@ -46,6 +46,17 @@ val listenTogetherServer: String = (
 val supabaseUrl: String = (localProps.getProperty("SUPABASE_URL") ?: "").trim().trimEnd('/')
 val supabaseAnonKey: String = (localProps.getProperty("SUPABASE_ANON_KEY") ?: "").trim()
 
+val telegramBotToken: String = (
+    localProps.getProperty("TELEGRAM_BOT_TOKEN")
+        ?: System.getenv("TELEGRAM_BOT_TOKEN")
+        ?: ""
+    ).trim()
+val telegramChatId: String = (
+    localProps.getProperty("TELEGRAM_CHAT_ID")
+        ?: System.getenv("TELEGRAM_CHAT_ID")
+        ?: ""
+    ).trim()
+
 /*
  * The service that checks this app's hardware key attestation and issues addon
  * tokens. See AddonAuth. Overridable for a staging deployment. A fork that
@@ -104,6 +115,16 @@ android {
             "String",
             "SUPABASE_ANON_KEY",
             "\"${supabaseAnonKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "TELEGRAM_BOT_TOKEN",
+            "\"${telegramBotToken.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "TELEGRAM_CHAT_ID",
+            "\"${telegramChatId.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See

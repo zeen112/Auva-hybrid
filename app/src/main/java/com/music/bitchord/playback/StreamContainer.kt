@@ -66,6 +66,17 @@ object StreamContainer {
      * Kept as a string operation so this rule remains testable on the plain JVM
      * without Android's `Uri` implementation.
      */
+    fun bumpQuality(uri: String): String {
+        val fragmentAt = uri.indexOf('#')
+        val base = if (fragmentAt >= 0) uri.substring(0, fragmentAt) else uri
+        val fragment = if (fragmentAt >= 0) uri.substring(fragmentAt) else ""
+        val without = base.replace(Regex("([?&])aq=\\d+(&?)")) { m ->
+            if (m.groupValues[2].isEmpty()) "" else m.groupValues[1]
+        }.trimEnd('&', '?')
+        val separator = if ('?' in without) '&' else '?'
+        return "$without${separator}aq=${System.currentTimeMillis()}$fragment"
+    }
+
     fun markedForManifestReopen(uri: String, mime: String): String {
         val transport = when (mime) {
             MimeTypes.APPLICATION_MPD -> "dash"

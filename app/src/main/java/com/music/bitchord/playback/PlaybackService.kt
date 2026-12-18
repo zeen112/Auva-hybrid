@@ -132,6 +132,7 @@ import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.playback.network.NetworkSpeedMonitor
 import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -153,6 +154,7 @@ import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.TrackMatcher
+import com.music.bitchord.playback.recovery.SourceFailureRecovery
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.data.chords.ChordTimelineStore
@@ -726,6 +728,8 @@ class PlaybackService : MediaLibraryService() {
     /** When the current track was chosen, for the time-to-first-audio log. */
     private var trackSelectedAt: Long? = null
 
+    private var lastAdaptiveDowngradeAt: Long = 0L
+
     /**
      * The last track that actually made a sound, which is how [recoverFrom]
      * tells "this never started" from "this died in the middle".
@@ -1111,6 +1115,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            mediaItem?.mediaId?.let(com.music.bitchord.playback.recovery.SourceFailureRecovery::clear)
             // A quality swap replaces the playing item, which Media3
             // reports here as a playlist change — indistinguishable, from
             // this callback's point of view, from the queue moving on. It
@@ -1188,6 +1193,13 @@ class PlaybackService : MediaLibraryService() {
         // pause on — the queue simply runs out and the timer is spent.
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_IDLE) crossfade?.cancelAutoMixVisual()
+            if (state == Player.STATE_BUFFERING) {
+                val before = NetworkSpeedMonitor.recommendedCeiling.value
+                NetworkSpeedMonitor.onBuffering()
+                val after = NetworkSpeedMonitor.recommendedCeiling.value
+                if (after != null && after != before) maybeDowngradeCurrentStream(exoPlayer = player, reason = "buffering")
+            }
+            if (state == Player.STATE_READY) NetworkSpeedMonitor.onPlaybackHealthy()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -1408,6 +1420,7 @@ class PlaybackService : MediaLibraryService() {
             com.music.bitchord.data.innertube.Innertube.cookie = com.music.bitchord.auth.AuthStore(this).cookie
         }
 
+        NetworkSpeedMonitor.init(this)
         // First, because everything below assumes it is standing up fresh and
         // one of the two ways this service starts does not give it that.
         //
@@ -1517,6 +1530,13 @@ class PlaybackService : MediaLibraryService() {
                     previous = ceiling
                     if (lost.isNotEmpty()) onCeilingLowered(ceiling, lost)
                 }
+        }
+        scope.launch {
+            var previous: com.music.bitchord.data.settings.AudioQuality? = null
+            NetworkSpeedMonitor.recommendedCeiling.collect { ceiling ->
+                if (ceiling != null && ceiling != previous) maybeDowngradeCurrentStream(player, "network")
+                previous = ceiling
+            }
         }
         scope.launch {
             var chordJob: Job? = null
@@ -4697,6 +4717,7 @@ class PlaybackService : MediaLibraryService() {
                 bytesTransferred: Int,
             ) {
                 bytes.addAndGet(bytesTransferred.toLong())
+                NetworkSpeedMonitor.onTransfer(bytesTransferred, isNetwork)
                 delegate.transferListener?.onBytesTransferred(source, dataSpec, isNetwork, bytesTransferred)
             }
 
@@ -4736,19 +4757,68 @@ class PlaybackService : MediaLibraryService() {
      * The position is kept: this should look like a hiccup, not like the song
      * starting over.
      */
+    private fun maybeDowngradeCurrentStream(exoPlayer: ExoPlayer?, reason: String) {
+        val player = exoPlayer ?: return
+        val item = player.currentMediaItem ?: return
+        val uri = item.localConfiguration?.uri ?: return
+        if (uri.scheme != "bitchord") return
+        val videoId = uri.getQueryParameter("v") ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAdaptiveDowngradeAt < 20_000L) return
+        val current = NetworkSpeedMonitor.recommendedCeiling.value ?: return
+        val base = AppSettings.effectiveAudioQuality
+        if (current.ordinal >= base.ordinal) return
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val duration = player.duration
+        if (duration > 0 && duration - position < 15_000L) return
+        val playWhenReady = player.playWhenReady
+        val index = player.currentMediaItemIndex
+        val mediaId = item.mediaId
+        if (index < 0) return
+        lastAdaptiveDowngradeAt = now
+        TrackLog.d("BitChord", "adaptive downgrade ${videoId} -> ${current.name} ($reason)", about = videoId)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                AudioCache.discard(uri, keepComplete = false)
+                QualityUpgrade.unshelve(videoId)
+                StreamChoice.forget(videoId)
+            }
+            val currentItem = player.currentMediaItem ?: return@launch
+            if (currentItem.mediaId != mediaId) return@launch
+            val currentIndex = player.currentMediaItemIndex
+            if (currentIndex < 0) return@launch
+            val currentPos = player.currentPosition.coerceAtLeast(position)
+            val refreshed = currentItem.buildUpon()
+                .setUri(StreamContainer.bumpQuality(currentItem.localConfiguration?.uri?.toString() ?: uri.toString()))
+                .build()
+            player.replaceMediaItem(currentIndex, refreshed)
+            player.seekTo(currentIndex, currentPos)
+            player.prepare()
+            player.playWhenReady = playWhenReady
+        }
+    }
+
     private fun recoverFrom(error: PlaybackException, player: ExoPlayer) {
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         val position = player.currentPosition.coerceAtLeast(0L)
+        val sourceConfigId = uri?.getQueryParameter("s")
+            ?: uri?.getQueryParameter("v")?.let { StreamChoice.of(it)?.sourceConfigId }
         val attempts = recoveries.getOrDefault(mediaId, 0) + 1
         recoveries[mediaId] = attempts
+        val sourceAttempt = if (SourceFailureRecovery.isSourceFailure(error)) {
+            SourceFailureRecovery.noteFailure(mediaId, sourceConfigId)
+        } else {
+            SourceFailureRecovery.attempts(mediaId)
+        }
         TrackLog.w(
             "Auva",
-            "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts",
+            "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts, sourceAttempt=$sourceAttempt, source=${sourceConfigId ?: "-"}, reason=${SourceFailureRecovery.reason(error)}",
             error,
             about = mediaId,
         )
+        if (recoverSourceFailure(player, item, uri, position, error, sourceAttempt, sourceConfigId)) return
         // A local file that is not there is the one failure retrying cannot
         // touch, and the only one where the fix is to stop asking for the file.
         //
@@ -4780,11 +4850,8 @@ class PlaybackService : MediaLibraryService() {
         ) {
             return
         }
-        // An addon/JioSaavn stream gets one chance. If it fails after selection,
-        // retrying the ordinary item only lets the same deterministic lookup win
-        // again. Rebuild it as an explicit YouTube request instead. This also
-        // clears a DASH/HLS MIME left on an upgraded item, which otherwise makes
-        // Media3 parse YouTube's WebM bytes as a manifest forever.
+        // Source URI non-watch (mis. addon pinned row yang tidak lewat recoverSourceFailure)
+        // tetap dipertahankan aman: bila ini alternatif gagal, fallback ke YouTube.
         if (fallbackFailedAlternativeToYouTube(item, uri, position, error)) return
         // Giving up on the *retry*, not on everything below it.
         //
@@ -4951,6 +5018,130 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    private fun recoverSourceFailure(
+        player: ExoPlayer,
+        item: MediaItem,
+        uri: Uri?,
+        position: Long,
+        error: PlaybackException,
+        sourceAttempt: Int,
+        sourceConfigId: String?,
+    ): Boolean {
+        if (!SourceFailureRecovery.isSourceFailure(error)) return false
+        val mediaId = item.mediaId
+        val playbackUri = uri ?: return false
+        val maxAttempts = 3
+        val reason = SourceFailureRecovery.reason(error)
+
+        if (playbackUri.authority == "source") {
+            if (sourceAttempt > maxAttempts) {
+                TrackLog.w("Auva", "$mediaId source gagal setelah $maxAttempts percobaan; fallback YouTube/skip", about = mediaId)
+                SourceFailureRecovery.clear(mediaId)
+                val yt = item.toYouTubeFallbackMediaItem()
+                if (yt != null) {
+                    return replaceWithYouTube(
+                        item = item,
+                        playbackUri = playbackUri,
+                        position = position,
+                        keepComplete = isNetworkFault(error),
+                        why = "sumber gagal setelah $maxAttempts percobaan ($reason)",
+                    )
+                }
+                if (player.hasNextMediaItem()) {
+                    skipPastUnplayable(mediaId, "sumber gagal setelah $maxAttempts percobaan ($reason)")
+                } else {
+                    TrackLog.w("Auva", "$mediaId tidak ada lagu berikutnya; stop dengan error", about = mediaId)
+                }
+                return true
+            }
+
+            val failed = SourceFailureRecovery.failedSourceConfigIds(mediaId)
+            val rebuiltBase = playbackUri.buildUpon().clearQuery()
+            playbackUri.queryParameterNames.forEach { name ->
+                if (name == SourceResolver.EXCLUDED_SOURCES_PARAM) return@forEach
+                if (name == "direct_youtube") return@forEach
+                playbackUri.getQueryParameters(name).forEach { value -> rebuiltBase.appendQueryParameter(name, value) }
+            }
+            if (failed.isNotEmpty()) {
+                rebuiltBase.appendQueryParameter(SourceResolver.EXCLUDED_SOURCES_PARAM, failed.joinToString(","))
+            }
+            val rebuiltUri = rebuiltBase.build()
+            val rebuilt = item.buildUpon()
+                .setUri(rebuiltUri)
+                .setMimeType(null)
+                .setMediaMetadata(
+                    item.mediaMetadata.buildUpon()
+                        .setExtras(android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
+                            remove(EXTRA_QUALITY_UPGRADED)
+                        })
+                        .build(),
+                )
+                .build()
+
+            QualityUpgrade.forget(mediaId)
+            StreamChoice.forget(mediaId)
+            NerdStats.clearDeclared(mediaId)
+            TrackLog.w("Auva", "$mediaId mencoba sumber lain (attempt $sourceAttempt/$maxAttempts, excluded=${failed.joinToString(",").ifBlank { "-" }}, reason=$reason)", about = mediaId)
+            scope.launch(TrackLog.about(mediaId)) {
+                delay(SourceFailureRecovery.backoffDelayMs(sourceAttempt))
+                withContext(Dispatchers.IO) { AudioCache.discard(playbackUri, keepComplete = isNetworkFault(error)) }
+                withContext(Dispatchers.Main) {
+                    val live = this@PlaybackService.player ?: return@withContext
+                    if (live.currentMediaItem?.mediaId != mediaId) return@withContext
+                    retryingMediaId = mediaId
+                    live.replaceMediaItem(live.currentMediaItemIndex, rebuilt)
+                    live.seekTo(live.currentMediaItemIndex, position)
+                    live.prepare()
+                }
+            }
+            return true
+        }
+
+        if (playbackUri.authority == "watch") {
+            val videoId = playbackUri.getQueryParameter("v")
+            if (videoId != null && (StreamChoice.isSubstitute(videoId) || QualityUpgrade.cacheTag(playbackUri.toString()) != null)) {
+                return replaceWithYouTube(
+                    item = item,
+                    playbackUri = playbackUri,
+                    position = position,
+                    keepComplete = isNetworkFault(error),
+                    why = "stream sumber gagal ($reason)",
+                )
+            }
+            if (sourceAttempt > maxAttempts) {
+                SourceFailureRecovery.clear(mediaId)
+                TrackLog.w("Auva", "$mediaId gagal setelah $maxAttempts percobaan sumber; skip/stop", about = mediaId)
+                if (player.hasNextMediaItem()) {
+                    skipPastUnplayable(mediaId, "gagal memuat sumber setelah $maxAttempts percobaan ($reason)")
+                } else {
+                    player.playerError = error
+                    player.stop()
+                }
+                return true
+            }
+            videoId?.let { StreamChoice.forget(it) }
+            QualityUpgrade.forget(mediaId)
+            NerdStats.clearDeclared(mediaId)
+            TrackLog.w("Auva", "$mediaId retry sumber YouTube (attempt $sourceAttempt/$maxAttempts, reason=$reason)", about = mediaId)
+            scope.launch(TrackLog.about(mediaId)) {
+                delay(SourceFailureRecovery.backoffDelayMs(sourceAttempt))
+                withContext(Dispatchers.IO) { AudioCache.discard(playbackUri, keepComplete = isNetworkFault(error)) }
+                withContext(Dispatchers.Main) {
+                    val live = this@PlaybackService.player ?: return@withContext
+                    if (live.currentMediaItem?.mediaId != mediaId) return@withContext
+                    retryingMediaId = mediaId
+                    live.seekTo(live.currentMediaItemIndex, position)
+                    live.prepare()
+                }
+            }
+            return true
+        }
+
+        return false
+    }
+
+    private fun neverStartedForSkip(mediaId: String): Boolean = audibleMediaId != mediaId
+
     /**
      * Puts [item] back on YouTube's own audio at [position], and never offers
      * the source it was on again during this playback. Shared by a stream that
@@ -4979,6 +5170,7 @@ class PlaybackService : MediaLibraryService() {
         }
         NerdStats.clearDeclared(mediaId)
         recoveries.remove(mediaId)
+        SourceFailureRecovery.clear(mediaId)
         TrackLog.w(
             "Auva",
             "$mediaId $why; falling back to YouTube audio",

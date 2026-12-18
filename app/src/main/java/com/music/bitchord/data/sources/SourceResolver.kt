@@ -53,7 +53,8 @@ object SourceResolver {
      * [StreamRequest.Best] here never lands on one.
      */
     fun requestForNow(): StreamRequest {
-        val ceiling = AppSettings.effectiveAudioQuality
+        val base = AppSettings.effectiveAudioQuality
+        val ceiling = com.music.bitchord.playback.network.NetworkSpeedMonitor.ceilingForBase(base)
         // Always the best the sources can do, bounded only by the connection's
         // own ceiling. There used to be a "Prefer lossless" switch in front of
         // this and it earned its removal: every source already degrades on its
@@ -108,11 +109,18 @@ object SourceResolver {
     suspend fun resolve(uri: Uri): SourceStream? {
         val configId = uri.getQueryParameter("s") ?: return null
         val trackId = uri.getQueryParameter("t") ?: return null
+        val excluded = uri.getQueryParameter(EXCLUDED_SOURCES_PARAM)
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
         return resolve(
             configId = configId,
             trackId = trackId,
             target = targetIn(uri),
             pickedMix = uri.getQueryParameter(MIX_PARAM),
+            excludedConfigIds = excluded,
         )
     }
 
@@ -133,6 +141,7 @@ object SourceResolver {
     const val MIX_STEREO = "stereo"
     const val MIX_ATMOS = "atmos"
     const val MIX_ANY = "any"
+    const val EXCLUDED_SOURCES_PARAM = "xs"
 
     /** Whether [uri] is an addon row played as itself — see [MIX_PARAM]. */
     fun isPickedAddonRow(uri: Uri): Boolean =
@@ -199,6 +208,7 @@ object SourceResolver {
         trackId: String,
         target: TrackMatcher.Target,
         pickedMix: String? = null,
+        excludedConfigIds: Set<String> = emptySet(),
     ): SourceStream? {
         val request = requestForNow()
         val active = SourceRegistry.activeForPlayback()
@@ -218,6 +228,7 @@ object SourceResolver {
         val picked = pickedMix != null && pinned is AddonSource
         if (!picked && request is StreamRequest.Lossless && pinned?.kind?.canServeLossless != true) {
             for (source in rankedAbove(configId, active)) {
+                if (source.configId in excludedConfigIds) continue
                 if (!source.kind.canServeLossless) continue
                 val upgraded = matchAndStream(source, target, request) ?: continue
                 // Only a genuinely lossless answer is an upgrade. A source that
@@ -233,7 +244,7 @@ object SourceResolver {
             }
         }
 
-        if (pinned != null) {
+        if (pinned != null && configId !in excludedConfigIds) {
             attempt(pinned) {
                 if (picked) {
                     (pinned as AddonSource).stream(trackId, request, stereoOnly = pickedMix == MIX_STEREO)
@@ -253,7 +264,7 @@ object SourceResolver {
         // Opus is a lesser copy of a different upload, and the listener chose
         // this addon's precisely to not be hearing it — see [MIX_PARAM].
         val fallbacks = active.filterNot {
-            it.configId == configId || (pickedMix != null && it.kind == SourceKind.YOUTUBE)
+            it.configId == configId || it.configId in excludedConfigIds || (pickedMix != null && it.kind == SourceKind.YOUTUBE)
         }
         val (fallbackSource, stream) = bestAcross(fallbacks, target, request) ?: return null
         TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
