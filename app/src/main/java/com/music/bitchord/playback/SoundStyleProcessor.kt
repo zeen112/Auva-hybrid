@@ -125,9 +125,7 @@ class SoundStyleProcessor : BaseAudioProcessor(), FloatAudioProcessor {
         }
     }
 
-    private fun processKaraoke(samples: FloatArray, frames: Int, channels: Int) {
-        if (channels < 2) return
-        private fun processLoFi(samples: FloatArray, frames: Int, channels: Int) {
+    private fun processLoFi(samples: FloatArray, frames: Int, channels: Int) {
         val coeff = lofiCoeff
         val inv = 1f - coeff
         val drive = 1.35f
