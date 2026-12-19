@@ -11,6 +11,7 @@ import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.KaraokeModeState
 import com.music.bitchord.ui.player.KaraokePhase
+import com.music.bitchord.ui.player.KaraokeSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,40 +34,45 @@ class KaraokeModeManager(
     fun enter() {
         val song = currentSongProvider() ?: run {
             KaraokeModeState.phase.value = KaraokePhase.FAILED
-            KaraokeModeState.statusText.value = "Tidak ada lagu aktif"
+            KaraokeModeState.statusText.value = "Karaoke tidak ditemukan"
             return
         }
         if (song.videoId.startsWith("karaoke:")) {
             KaraokeModeState.phase.value = KaraokePhase.READY_LOCAL
-            KaraokeModeState.statusText.value = "Instrumental aktif"
-            KaraokeModeState.separationProgress.value = 1f
+            KaraokeModeState.statusText.value = "Memutar: ${song.title}"
+            KaraokeModeState.separationProgress.value = null
             return
         }
         val position = positionProvider().coerceAtLeast(0L)
-        val snapshot = KaraokeModeState.snapshot.value?.copy(
+        val snapshot = (KaraokeModeState.snapshot.value ?: KaraokeSnapshot(
+            lyricsOpen = false,
+            queueOpen = false,
+            chordsShown = false,
+            ambientEnabled = false,
+        )).copy(
             originalSong = song,
             originalPositionMs = position,
             switchedToSongId = null,
-        ) ?: return
+        )
         KaraokeModeState.snapshot.value = snapshot
         KaraokeModeState.instrumentalUri.value = null
-        KaraokeModeState.separationProgress.value = 0f
+        KaraokeModeState.separationProgress.value = null
         KaraokeModeState.phase.value = KaraokePhase.SEARCHING
-        KaraokeModeState.statusText.value = "Mencari versi karaoke…"
+        KaraokeModeState.statusText.value = "Mencari karaoke…"
         refreshCacheBytes()
         job?.cancel()
         job = scope.launch {
             val official = runCatching { findOfficialKaraoke(song) }.getOrNull()
             if (official != null) {
                 KaraokeModeState.phase.value = KaraokePhase.PLAYING_OFFICIAL
-                KaraokeModeState.statusText.value = "Memutar versi karaoke resmi"
-                KaraokeModeState.separationProgress.value = 1f
+                KaraokeModeState.statusText.value = "Memutar: ${official.title}"
+                KaraokeModeState.separationProgress.value = null
                 KaraokeModeState.snapshot.value = KaraokeModeState.snapshot.value?.copy(switchedToSongId = official.videoId)
                 onPlayOfficial(official, position)
                 return@launch
             }
             KaraokeModeState.phase.value = KaraokePhase.FAILED
-            KaraokeModeState.statusText.value = "Versi karaoke tidak ditemukan"
+            KaraokeModeState.statusText.value = "Karaoke tidak ditemukan"
         }
     }
 
@@ -111,78 +117,51 @@ class KaraokeModeManager(
             "$title $artist karaoke".trim(),
             "$title off vocal $artist".trim(),
         )
-        val sourceDuration = song.durationMillis().takeIf { it > 0L }
-        var looseMatch: Song? = null
+        val titleKeys = titleKeywords(title)
+        val seen = HashSet<String>()
+        val candidates = ArrayList<Song>()
         for (query in queries) {
             for (filter in listOf(
                 com.music.bitchord.data.model.SearchFilter.VIDEOS,
                 com.music.bitchord.data.model.SearchFilter.SONGS,
             )) {
                 val page = YtMusicRepository.searchPage(query, filter).getOrNull() ?: continue
-                val candidates = page.rows.mapNotNull { row ->
-                    when (row) {
+                page.rows.forEach { row ->
+                    val candidate = when (row) {
                         is SearchResult.Track -> row.song
                         is SearchResult.TopTrack -> row.song
                         else -> null
-                    }
-                }
-                val best = candidates
-                    .filter { candidate -> isKaraokeCandidate(song, candidate) }
-                    .minByOrNull { candidate -> scoreKaraokeCandidate(song, candidate, sourceDuration) }
-                if (best != null) return best
-                if (looseMatch == null) {
-                    looseMatch = candidates.firstOrNull { candidate ->
-                        val hay = "${candidate.title} ${candidate.artist}".lowercase(Locale.ROOT)
-                        candidate.videoId != song.videoId && (
-                            hay.contains("karaoke") || hay.contains("instrumental") ||
-                                hay.contains("off vocal") || hay.contains("no vocal") ||
-                                hay.contains("backing track")
-                            )
-                    }
+                    } ?: return@forEach
+                    if (seen.add(candidate.videoId)) candidates += candidate
                 }
             }
         }
-        return looseMatch
+        if (candidates.isEmpty()) return null
+
+        val usable = candidates.filter { it.videoId != song.videoId }
+        if (usable.isEmpty()) return null
+        val preferred = usable.filterNot { isBadKaraokeChoice(song, it) }.ifEmpty { usable }
+        val titleMatched = if (titleKeys.isEmpty()) emptyList() else preferred.filter { candidate ->
+            val hay = "${candidate.title} ${candidate.artist}".lowercase(Locale.ROOT)
+            titleKeys.any { hay.contains(it) }
+        }
+        return titleMatched.firstOrNull() ?: preferred.firstOrNull() ?: usable.firstOrNull()
     }
 
-    private fun isKaraokeCandidate(source: Song, candidate: Song): Boolean {
-        if (candidate.videoId == source.videoId) return false
+    private fun isBadKaraokeChoice(source: Song, candidate: Song): Boolean {
         val hay = "${candidate.title} ${candidate.artist}".lowercase(Locale.ROOT)
         val sourceTitle = source.title.lowercase(Locale.ROOT)
-        val titleKey = sourceTitle.split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.take(3)
-        val hasTitle = titleKey.isNotEmpty() && titleKey.all { hay.contains(it) }
-        val marker = hay.contains("karaoke") || hay.contains("instrumental") || hay.contains("off vocal") || hay.contains("no vocal") || hay.contains("backing track")
         val bad = hay.contains("cover") || hay.contains("reaction") || hay.contains("tutorial") || hay.contains("lesson")
-        val notLiveCover = (!hay.contains("live") || sourceTitle.contains("live")) && !bad
-        val durationOk = durationClose(source.durationMillis(), candidate.durationMillis())
-        return hasTitle && marker && notLiveCover && durationOk
+        val liveBad = hay.contains("live") && !sourceTitle.contains("live")
+        return bad || liveBad
     }
 
-    private fun scoreKaraokeCandidate(source: Song, candidate: Song, sourceDuration: Long?): Int {
-        val hay = "${candidate.title} ${candidate.artist}".lowercase(Locale.ROOT)
-        var score = 0
-        if (hay.contains("official")) score -= 4
-        if (hay.contains("karaoke")) score -= 3
-        if (hay.contains("instrumental")) score -= 3
-        if (hay.contains("off vocal") || hay.contains("no vocal")) score -= 2
-        if (hay.contains("backing track")) score -= 2
-        if (hay.contains("lyrics")) score += 2
-        if (hay.contains("live")) score += 4
-        if (hay.contains("cover")) score += 6
-        val sd = sourceDuration ?: source.durationMillis()
-        val cd = candidate.durationMillis()
-        if (sd > 0 && cd > 0) {
-            val diff = kotlin.math.abs(sd - cd)
-            score += (diff / 5000L).toInt().coerceAtMost(20)
-        }
-        return score
-    }
-
-    private fun durationClose(sourceMs: Long, candidateMs: Long): Boolean {
-        if (sourceMs <= 0L || candidateMs <= 0L) return true
-        val diff = kotlin.math.abs(sourceMs - candidateMs)
-        val tol = maxOf(20_000L, (sourceMs * 0.15f).toLong())
-        return diff <= tol
+    private fun titleKeywords(title: String): List<String> {
+        return title.lowercase(Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .map { it.trim() }
+            .filter { it.length >= 3 }
+            .distinct()
     }
 
     private fun cacheDir(): File = File(context.cacheDir, "karaoke_inst").apply { mkdirs() }

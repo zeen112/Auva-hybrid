@@ -156,6 +156,7 @@ import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.recovery.SourceFailureRecovery
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
+import com.music.bitchord.playback.smart.MagicChordsClient
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.data.chords.ChordTimelineStore
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
@@ -1565,18 +1566,23 @@ class PlaybackService : MediaLibraryService() {
                     ChordTimelineStore.setProgress(videoId, 0f)
                     try {
                         val totalMs = (durationSeconds * 1000.0).takeIf { it > 0.0 }
-                        val segments = trackAnalyzer.chordTimeline(
-                            trackId = videoId,
-                            uri = uri,
-                            durationSeconds = durationSeconds,
-                            startSeconds = startSeconds,
-                            onPartial = { partial ->
-                                val lastEnd = partial.lastOrNull()?.endMs?.toDouble()
-                                if (lastEnd != null && totalMs != null) {
-                                    ChordTimelineStore.setProgress(videoId, (lastEnd / totalMs).toFloat())
-                                }
-                            },
-                        ).orEmpty()
+                        val online = MagicChordsClient.analyze(videoId)
+                        val segments = if (!online.isNullOrEmpty()) {
+                            online
+                        } else {
+                            trackAnalyzer.chordTimeline(
+                                trackId = videoId,
+                                uri = uri,
+                                durationSeconds = durationSeconds,
+                                startSeconds = startSeconds,
+                                onPartial = { partial ->
+                                    val lastEnd = partial.lastOrNull()?.endMs?.toDouble()
+                                    if (lastEnd != null && totalMs != null) {
+                                        ChordTimelineStore.setProgress(videoId, (lastEnd / totalMs).toFloat())
+                                    }
+                                },
+                            ).orEmpty()
+                        }
                         if (segments.isNotEmpty()) {
                             ChordTimelineStore.set(videoId, segments)
                             completed += videoId
