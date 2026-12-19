@@ -2556,39 +2556,6 @@ private fun BitChordApp(
             controllerProvider = { controller },
             currentSongProvider = { player.song },
             positionProvider = { controller?.currentPosition ?: player.position.positionMs },
-            onSwitchToLocalInstrumental = { path, posMs ->
-                val p = controller ?: return@KaraokeModeManager
-                val current = p.currentMediaItem?.toSong() ?: return@KaraokeModeManager
-                val localSong = current.copy(
-                    videoId = "karaoke:${current.videoId}",
-                    localUri = "file://$path",
-                    localPath = path,
-                    queueTier = current.queueTier,
-                    queueEntryId = current.queueEntryId,
-                    radioName = current.radioName,
-                    playbackSource = current.playbackSource,
-                    playbackSourceType = current.playbackSourceType,
-                    playbackSourceId = current.playbackSourceId,
-                    isVideo = false,
-                )
-                val idx = p.currentMediaItemIndex
-                if (idx >= 0) {
-                    p.replaceMediaItem(idx, localSong.toMediaItem())
-                    p.seekTo(idx, posMs.coerceAtLeast(0L))
-                    p.playWhenReady = true
-                    p.prepare()
-                }
-            },
-            onRestoreLocalPlayback = { original, posMs ->
-                val p = controller ?: return@KaraokeModeManager
-                val idx = p.currentMediaItemIndex
-                if (idx >= 0) {
-                    p.replaceMediaItem(idx, original.toMediaItem())
-                    p.seekTo(idx, posMs.coerceAtLeast(0L))
-                    p.playWhenReady = true
-                    p.prepare()
-                }
-            },
             onPlayOfficial = { target, posMs ->
                 scope.launch {
                     val original = com.music.bitchord.ui.player.KaraokeModeState.snapshot.value?.originalSong

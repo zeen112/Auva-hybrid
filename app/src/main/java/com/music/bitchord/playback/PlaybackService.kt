@@ -5099,7 +5099,7 @@ class PlaybackService : MediaLibraryService() {
 
         if (playbackUri.authority == "watch") {
             val videoId = playbackUri.getQueryParameter("v")
-            if (videoId != null && (StreamChoice.isSubstitute(videoId) || QualityUpgrade.cacheTag(playbackUri.toString()) != null)) {
+            if (videoId != null && (StreamChoice.isSubstitute(videoId) || QualityUpgrade.cacheTag(playbackUri) != null)) {
                 return replaceWithYouTube(
                     item = item,
                     playbackUri = playbackUri,
@@ -5114,7 +5114,6 @@ class PlaybackService : MediaLibraryService() {
                 if (player.hasNextMediaItem()) {
                     skipPastUnplayable(mediaId, "gagal memuat sumber setelah $maxAttempts percobaan ($reason)")
                 } else {
-                    player.playerError = error
                     player.stop()
                 }
                 return true
