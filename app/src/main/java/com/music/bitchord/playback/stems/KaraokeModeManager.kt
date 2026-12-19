@@ -1,6 +1,7 @@
 package com.music.bitchord.playback.stems
 
 import android.content.Context
+import java.io.File
 import androidx.media3.session.MediaController
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class KaraokeModeManager(
@@ -152,7 +154,7 @@ class KaraokeModeManager(
         val marker = hay.contains("karaoke") || hay.contains("instrumental") || hay.contains("off vocal") || hay.contains("no vocal") || hay.contains("backing track")
         val bad = hay.contains("cover") || hay.contains("reaction") || hay.contains("tutorial") || hay.contains("lesson")
         val notLiveCover = (!hay.contains("live") || sourceTitle.contains("live")) && !bad
-        val durationOk = durationClose(source.durationMillis(), candidate.durationMs)
+        val durationOk = durationClose(source.durationMillis(), candidate.durationMillis())
         return hasTitle && marker && notLiveCover && durationOk
     }
 
@@ -168,7 +170,7 @@ class KaraokeModeManager(
         if (hay.contains("live")) score += 4
         if (hay.contains("cover")) score += 6
         val sd = sourceDuration ?: source.durationMillis()
-        val cd = candidate.durationMs
+        val cd = candidate.durationMillis()
         if (sd > 0 && cd > 0) {
             val diff = kotlin.math.abs(sd - cd)
             score += (diff / 5000L).toInt().coerceAtMost(20)

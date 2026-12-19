@@ -240,7 +240,7 @@ object NetworkSpeedMonitor {
         val network = manager.activeNetwork ?: return null
         val caps = manager.getNetworkCapabilities(network) ?: return null
         val downstream = caps.linkDownstreamBandwidthKbps
-        if (downstream <= 0 || downstream == NetworkCapabilities.LINK_BANDWIDTH_UNSPECIFIED) return null
+        if (downstream <= 0) return null
         return downstream
     }
 }
