@@ -2567,6 +2567,7 @@ private fun BitChordApp(
                     )
                     playFrom(listOf(tagged), 0, QueueSource("Karaoke", com.music.bitchord.data.model.PlaybackSourceType.SHARED_LINK, tagged.videoId))
                     var tries = 0
+                    var switched = false
                     while (tries < 30) {
                         kotlinx.coroutines.delay(150)
                         val c = controller ?: break
@@ -2574,10 +2575,18 @@ private fun BitChordApp(
                         if (cur == tagged.videoId) {
                             if (c.duration > 0L || c.isPlaying || c.playbackState >= androidx.media3.common.Player.STATE_READY) {
                                 c.seekTo(posMs.coerceAtLeast(0L))
+                                switched = true
                                 break
                             }
                         }
                         tries++
+                    }
+                    if (!switched) {
+                        val c = controller ?: return@launch
+                        c.setMediaItem(tagged.toMediaItem())
+                        c.prepare()
+                        c.play()
+                        c.seekTo(posMs.coerceAtLeast(0L))
                     }
                 }
             },
@@ -2585,6 +2594,7 @@ private fun BitChordApp(
                 scope.launch {
                     playFrom(listOf(original), 0, QueueSource("Karaoke", com.music.bitchord.data.model.PlaybackSourceType.SHARED_LINK, original.videoId))
                     var tries = 0
+                    var switched = false
                     while (tries < 30) {
                         kotlinx.coroutines.delay(150)
                         val c = controller ?: break
@@ -2592,10 +2602,18 @@ private fun BitChordApp(
                         if (cur == original.videoId) {
                             if (c.duration > 0L || c.isPlaying || c.playbackState >= androidx.media3.common.Player.STATE_READY) {
                                 c.seekTo(posMs.coerceAtLeast(0L))
+                                switched = true
                                 break
                             }
                         }
                         tries++
+                    }
+                    if (!switched) {
+                        val c = controller ?: return@launch
+                        c.setMediaItem(original.toMediaItem())
+                        c.prepare()
+                        c.play()
+                        c.seekTo(posMs.coerceAtLeast(0L))
                     }
                 }
             },
