@@ -1,0 +1,112 @@
+version: 2.1
+
+# Fallback build for when GitHub Actions artifact storage is exhausted.
+# Mirrors .github/workflows/android.yml: Rust chord core for arm64-v8a,
+# then the devRelease phone APK. Signing uses a throwaway key unless the
+# AUVA_* environment variables are set in CircleCI project settings.
+jobs:
+  build-android:
+    docker:
+      - image: cimg/android:2026.12-ndk
+    resource_class: medium
+    environment:
+      GRADLE_OPTS: -Xmx3g
+    steps:
+      - checkout
+      - run:
+          name: Toolchain versions
+          command: |
+            java -version
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/ndk" 2>/dev/null || true
+            ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+      - run:
+          name: Install Android platform 37
+          command: |
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager "platforms;android-37" "build-tools;37.0.0" || \
+              sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run:
+          name: Install Rust + cargo-ndk
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rustup target add aarch64-linux-android
+            cargo install cargo-ndk --locked
+      - restore_cache:
+          keys:
+            - cargo-v1-{{ checksum "rust/Cargo.lock" }}
+            - cargo-v1-
+      - run:
+          name: Build Rust core (arm64-v8a)
+          command: |
+            export PATH="$HOME/.cargo/bin:$PATH"
+            NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+            if [ -z "$NDK_DIR" ]; then
+              yes | sdkmanager "ndk;27.0.12077973" >/dev/null
+              NDK_DIR="$ANDROID_HOME/ndk/27.0.12077973"
+            fi
+            export ANDROID_NDK_HOME="$NDK_DIR"
+            export ANDROID_NDK_ROOT="$NDK_DIR"
+            cd rust
+            cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release -p auva-jni
+      - save_cache:
+          key: cargo-v1-{{ checksum "rust/Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - rust/target
+      - run:
+          name: Set up local.properties + signing key
+          command: |
+            {
+              echo "LISTEN_TOGETHER_SERVER=https://auva-listen-together.auva-music.workers.dev"
+              echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}"
+              echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}"
+            } > local.properties
+            if [ -n "${AUVA_KEYSTORE_BASE64:-}" ]; then
+              printf '%s' "$AUVA_KEYSTORE_BASE64" | base64 -d > auva-release.jks
+              {
+                echo "storeFile=auva-release.jks"
+                echo "storePassword=$AUVA_STORE_PASSWORD"
+                echo "keyAlias=$AUVA_KEY_ALIAS"
+                echo "keyPassword=$AUVA_KEY_PASSWORD"
+              } > keystore.properties
+            else
+              keytool -genkeypair -v \
+                -keystore auva-release.jks \
+                -storepass auva-hybrid -keypass auva-hybrid \
+                -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
+              {
+                echo "storeFile=auva-release.jks"
+                echo "storePassword=auva-hybrid"
+                echo "keyAlias=auva"
+                echo "keyPassword=auva-hybrid"
+              } > keystore.properties
+            fi
+      - restore_cache:
+          keys:
+            - gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "app/build.gradle.kts" }}
+            - gradle-v1-
+      - run:
+          name: Build Android devRelease APK
+          command: |
+            chmod +x gradlew
+            ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
+      - save_cache:
+          key: gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "app/build.gradle.kts" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - run:
+          name: List APK
+          command: ls -lh app/build/outputs/apk/dev/release/
+      - store_artifacts:
+          path: app/build/outputs/apk/dev/release
+          destination: auva-hybrid-dev-release
+
+workflows:
+  build:
+    jobs:
+      - build-android
