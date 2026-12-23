@@ -23,11 +23,21 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Single track metadata extracted from a Spotify playlist. */
-data class SpotifyImportTrack(
+/**
+ * Single track metadata extracted from a playlist being imported, whichever
+ * service the link came from. [album] and [durationMs] are what the source
+ * happened to publish (0 / null when it didn't); they only sharpen the
+ * YouTube Music match, never gate it.
+ */
+data class ImportedTrack(
     val title: String,
     val artist: String,
+    val album: String? = null,
+    val durationMs: Long = 0L,
 )
+
+/** The Spotify name for [ImportedTrack], kept for the call sites that grew up with it. */
+typealias SpotifyImportTrack = ImportedTrack
 
 /** The result of fetching and resolving a Spotify playlist's tracks. */
 data class SpotifyImportResult(
@@ -55,10 +65,18 @@ object SpotifyImporter {
     private fun isSpotifyHost(host: String) =
         host == "spotify.com" || host.endsWith(".spotify.com")
 
-    /** Parses a raw user string or link into a Spotify playlist ID if valid. */
+    /**
+     * Parses a raw user string or link into a Spotify playlist ID if valid.
+     * Any public playlist qualifies — the link is read anonymously, so a
+     * playlist someone else shared imports the same as one's own.
+     */
     fun extractPlaylistId(input: String): String? {
-        val trimmed = input.trim()
+        var trimmed = input.trim()
         if (trimmed.isEmpty()) return null
+        // A link pasted without its scheme still names the host first.
+        if (!trimmed.contains("://") && trimmed.startsWith("open.spotify.com/")) {
+            trimmed = "https://$trimmed"
+        }
 
         if (trimmed.startsWith("spotify:playlist:")) {
             val id = trimmed.removePrefix("spotify:playlist:").substringBefore("?").substringBefore("/")
@@ -72,6 +90,27 @@ object SpotifyImporter {
         val playlistIdx = segments.indexOf("playlist")
         if (playlistIdx == -1 || playlistIdx + 1 >= segments.size) return null
         return segments[playlistIdx + 1].takeIf { PLAYLIST_ID.matches(it) }
+    }
+
+    /**
+     * The playlist id behind a `spotify.link` share link, which hides the id
+     * behind a redirect, or null if [input] is not such a link or it does
+     * not land on a playlist. Following it is the only way to know.
+     */
+    suspend fun resolveShortLink(input: String): String? = withContext(Dispatchers.IO) {
+        var trimmed = input.trim()
+        if (!trimmed.contains("://") && trimmed.startsWith("spotify.link/")) {
+            trimmed = "https://$trimmed"
+        }
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return@withContext null
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) return@withContext null
+        if (uri.host?.lowercase() != "spotify.link") return@withContext null
+        val request = Request.Builder().url(trimmed).header("User-Agent", USER_AGENT).build()
+        runCatching {
+            Http.client.newCall(request).execute().use { response ->
+                extractPlaylistId(response.request.url.toString())
+            }
+        }.getOrNull()
     }
 
     /**
@@ -129,7 +168,14 @@ object SpotifyImporter {
                     }
                     ?: ""
                 if (title.isNotBlank()) {
-                    tracks.add(SpotifyImportTrack(title = title.trim(), artist = subtitle.trim()))
+                    tracks.add(
+                        SpotifyImportTrack(
+                            title = title.trim(),
+                            artist = subtitle.trim(),
+                            durationMs = obj["duration"]?.jsonPrimitive?.content
+                                ?.toLongOrNull() ?: 0L,
+                        ),
+                    )
                 }
             }
 
@@ -222,7 +268,18 @@ object SpotifyImporter {
                     ?.mapNotNull { it.jsonObject["profile"]?.jsonObject?.get("name")?.jsonPrimitive?.content }
                     ?.joinToString(", ")
                     .orEmpty()
-                out.add(SpotifyImportTrack(title = title, artist = artist))
+                out.add(
+                    SpotifyImportTrack(
+                        title = title,
+                        artist = artist,
+                        album = data["albumOfTrack"]?.jsonObject
+                            ?.get("name")?.jsonPrimitive?.content?.trim()
+                            ?.takeIf { it.isNotEmpty() },
+                        durationMs = data["duration"]?.jsonObject
+                            ?.get("totalMilliseconds")?.jsonPrimitive?.content
+                            ?.toLongOrNull() ?: 0L,
+                    ),
+                )
             }
             val total = content["totalCount"]?.jsonPrimitive?.content?.toIntOrNull() ?: break
             offset += items.size
@@ -271,6 +328,8 @@ object SpotifyImporter {
                     val target = TrackMatcher.Target(
                         title = track.title,
                         artist = track.artist,
+                        durationSec = track.durationMs.takeIf { it > 0 }?.div(1000)?.toInt(),
+                        album = track.album,
                     )
                     val bestMatch = TrackMatcher.best(candidates, target) ?: candidates.firstOrNull()
 

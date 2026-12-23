@@ -59,6 +59,9 @@ class SpotifyLibraryTest {
         assertEquals(id, SpotifyImporter.extractPlaylistId("  https://open.spotify.com/playlist/$id?si=abc123  "))
         assertEquals(id, SpotifyImporter.extractPlaylistId("https://open.spotify.com/intl-id/playlist/$id"))
         assertEquals(id, SpotifyImporter.extractPlaylistId("spotify:playlist:$id"))
+        // A public playlist link pasted without its scheme, e.g. from a chat
+        // message about someone else's playlist, still names the playlist.
+        assertEquals(id, SpotifyImporter.extractPlaylistId("open.spotify.com/playlist/$id?si=abc"))
         assertNull(SpotifyImporter.extractPlaylistId("https://open.spotify.com/album/$id"))
         assertNull(SpotifyImporter.extractPlaylistId("https://notspotify.com/playlist/$id"))
         assertNull(SpotifyImporter.extractPlaylistId("ftp://open.spotify.com/playlist/$id"))

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
+import com.music.bitchord.data.apple.AppleMusicImporter
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.spotify.SpotifyImportTrack
@@ -59,7 +60,11 @@ private val IMPORT_LANGUAGES = listOf(
 )
 
 /**
- * Paste a Spotify playlist link, match its songs on YouTube Music, keep the result.
+ * Paste a Spotify or Apple Music playlist link, match its songs on YouTube
+ * Music, keep the result under the playlist's own name. The link is read
+ * anonymously, so anyone's public playlist imports — not only the user's
+ * own, and no Spotify or Apple sign-in is asked for. Which service a link
+ * belongs to is read off the link itself; the user never picks.
  *
  * The same frosted card as the addon editor, rather than a Material dialog.
  * The "who can see it" row exists only for [signedIn]: it is a YouTube Music
@@ -88,12 +93,8 @@ fun SpotifyImportAlert(
     var unmatched by remember { mutableStateOf<List<SpotifyImportTrack>?>(null) }
 
     fun start() {
-        val id = SpotifyImporter.extractPlaylistId(link)
-        if (id == null) {
-            status = context.getString(R.string.spotify_import_invalid)
-            failed = true
-            return
-        }
+        val spotifyId = SpotifyImporter.extractPlaylistId(link)
+        val appleRef = if (spotifyId == null) AppleMusicImporter.extractPlaylist(link) else null
         val effectiveLanguage = if (selectedLanguage == "Manual / Other") {
             customLanguageInput.trim().ifBlank { null }
         } else {
@@ -101,10 +102,27 @@ fun SpotifyImportAlert(
         }
         working = true
         failed = false
-        status = context.getString(R.string.spotify_import_fetching)
+        status = context.getString(
+            R.string.spotify_import_fetching,
+            if (appleRef != null) "Apple Music" else "Spotify",
+        )
         scope.launch {
             try {
-                val (name, tracks) = SpotifyImporter.fetchPlaylistTracks(id)
+                // A spotify.link share link hides its playlist id behind a
+                // redirect; only following it tells whether it names one.
+                val resolvedSpotifyId = spotifyId
+                    ?: if (appleRef == null) SpotifyImporter.resolveShortLink(link) else null
+                if (resolvedSpotifyId == null && appleRef == null) {
+                    status = context.getString(R.string.spotify_import_invalid)
+                    failed = true
+                    working = false
+                    return@launch
+                }
+                val (name, tracks) = if (appleRef != null) {
+                    AppleMusicImporter.fetchPlaylistTracks(appleRef)
+                } else {
+                    SpotifyImporter.fetchPlaylistTracks(resolvedSpotifyId!!)
+                }
                 val (songs, missed) = SpotifyImporter.resolveToSongs(tracks, effectiveLanguage) { done, total ->
                     status = context.getString(R.string.spotify_import_matching, done, total)
                 }
@@ -217,7 +235,7 @@ fun SpotifyImportAlert(
                                 .clickable(enabled = !working) {
                                     selectedLanguage = lang
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -263,7 +281,7 @@ fun SpotifyImportAlert(
                                         else MaterialTheme.colorScheme.surfaceVariant,
                                     )
                                     .clickable(enabled = !working) { privacy = option }
-                                    .padding(vertical = 7.dp),
+                                    .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
