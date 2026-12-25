@@ -10,7 +10,7 @@ jobs:
       - image: cimg/android:2026.12-ndk
     resource_class: medium
     environment:
-      GRADLE_OPTS: -Xmx3g
+      GRADLE_OPTS: -Xmx1g
     steps:
       - checkout
       - run:
@@ -93,7 +93,18 @@ jobs:
           name: Build Android devRelease APK
           command: |
             chmod +x gradlew
-            ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
+            # Match GitHub Actions (Temurin 17) when the image ships it.
+            for d in /usr/lib/jvm/java-17-openjdk* /usr/lib/jvm/temurin-17* /opt/java/openjdk17*; do
+              if [ -x "$d/bin/java" ]; then export JAVA_HOME="$d"; break; fi
+            done
+            java -version
+            # gradle.properties asks for a 4g daemon heap; on CircleCI medium
+            # that plus the Kotlin daemon gets the daemon OOM-killed
+            # ("Gradle build daemon disappeared unexpectedly"). Cap both.
+            ./gradlew :app:assembleDevRelease --no-daemon --max-workers=2 \
+              -Dorg.gradle.jvmargs="-Xmx2g -Dfile.encoding=UTF-8" \
+              -Dkotlin.daemon.jvmargs="-Xmx1g" \
+              -Pbitchord.bundleWear=false
       - save_cache:
           key: gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "app/build.gradle.kts" }}
           paths:
