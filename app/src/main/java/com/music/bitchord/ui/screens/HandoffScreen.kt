@@ -119,6 +119,9 @@ data class HandoffPayload(
     val streakLongest: Int = 0,
     val streakTotalDays: Int = 0,
     val streakLastDate: String? = null,
+    val sync: Boolean = false,
+    val accountName: String? = null,
+    val source: String? = null,
 )
 
 private val handoffJson = Json { ignoreUnknownKeys = true }
@@ -225,6 +228,7 @@ fun HandoffScreen(
     streakLongest: Int = 0,
     streakTotalDays: Int = 0,
     streakLastDate: String? = null,
+    accountName: String? = null,
     onAccept: (List<Song>, Int, Long, Boolean) -> Unit,
     onApplyExtras: (HandoffPayload) -> Unit = {},
     contentPadding: PaddingValues,
@@ -241,6 +245,7 @@ fun HandoffScreen(
         queue, queueIndex, positionMs, isPlaying,
         likedSongs, localPlaylists, recentSongs,
         streakCurrent, streakLongest, streakTotalDays, streakLastDate,
+        accountName,
     ) {
         HandoffPayload(
             tracks = queue.map { it.toHandoffTrack() },
@@ -254,6 +259,8 @@ fun HandoffScreen(
             streakLongest = streakLongest,
             streakTotalDays = streakTotalDays,
             streakLastDate = streakLastDate,
+            accountName = accountName,
+            source = "auva-android",
         )
     }
 
@@ -561,7 +568,7 @@ private fun SendPanel(payload: HandoffPayload) {
                                         status = "Gagal mengirim ke Auva Web: kode 6 karakter tidak valid"
                                         return@launch
                                     }
-                                    val result = sendToRelay(code, payload)
+                                    val result = sendToRelay(code, payload.copy(sync = true))
                                     sending = false
                                     status = result.fold(
                                         onSuccess = { "Terkirim ke Auva Web: ${payload.tracks.size} lagu." },
@@ -602,7 +609,7 @@ private fun SendPanel(payload: HandoffPayload) {
                 val webCode = generateWebCode()
                 status = "Mengirim data ke Auva Web (Kode: $webCode)…"
                 scope.launch {
-                    val result = sendToRelay(webCode, payload)
+                    val result = sendToRelay(webCode, payload.copy(sync = true))
                     sending = false
                     status = result.fold(
                         onSuccess = { "Kode sinkron: $webCode — masukkan di Auva Web bagian Pengaturan → Pindahkan Data." },

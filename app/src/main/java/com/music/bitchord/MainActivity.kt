@@ -3707,6 +3707,7 @@ private fun BitChordApp(
                 streakLongest = listeningStreak.longest,
                 streakTotalDays = listeningStreak.totalDays,
                 streakLastDate = listeningStreak.lastQualified?.toString(),
+                accountName = account?.name,
                 onAccept = { songs, index, position, playing ->
                     if (songs.isNotEmpty()) {
                         playFrom(songs, index, QueueSource("Handoff", PlaybackSourceType.QUEUE))
