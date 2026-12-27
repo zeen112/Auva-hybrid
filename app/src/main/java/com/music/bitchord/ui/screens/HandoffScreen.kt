@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -70,13 +71,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -91,11 +101,24 @@ data class HandoffTrack(
 )
 
 @Serializable
+data class HandoffPlaylist(
+    val name: String,
+    val tracks: List<HandoffTrack> = emptyList(),
+)
+
+@Serializable
 data class HandoffPayload(
     val tracks: List<HandoffTrack>,
     val index: Int,
     val positionMs: Long,
     val isPlaying: Boolean,
+    val likedSongs: List<HandoffTrack> = emptyList(),
+    val localPlaylists: List<HandoffPlaylist> = emptyList(),
+    val recentSongs: List<HandoffTrack> = emptyList(),
+    val streakCurrent: Int = 0,
+    val streakLongest: Int = 0,
+    val streakTotalDays: Int = 0,
+    val streakLastDate: String? = null,
 )
 
 private val handoffJson = Json { ignoreUnknownKeys = true }
@@ -120,13 +143,90 @@ private fun HandoffTrack.toSong() = Song(
 
 private enum class HandoffMode { SEND, RECEIVE }
 
+private const val RELAY_URL = "https://auva-web.vercel.app/api/handoff"
+
+private fun generateWebCode(): String {
+    val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return (1..6).map { alphabet.random() }.joinToString("")
+}
+
+private suspend fun sendToRelay(code: String, payload: HandoffPayload): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+        val uppercaseCode = code.trim().uppercase()
+        require(uppercaseCode.matches(Regex("^[A-Z0-9]{6}$"))) { "Kode harus 6 karakter huruf atau angka" }
+
+        val payloadJson = handoffJson.encodeToJsonElement(payload)
+        val bodyObj = buildJsonObject {
+            put("code", JsonPrimitive(uppercaseCode))
+            put("payload", payloadJson)
+        }
+
+        val url = URL(RELAY_URL)
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 10_000
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+
+        OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { writer ->
+            writer.write(bodyObj.toString())
+            writer.flush()
+        }
+
+        val responseCode = conn.responseCode
+        if (responseCode in 200..299) {
+            Unit
+        } else {
+            val errText = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: conn.responseMessage
+            error(errText)
+        }
+    }
+}
+
+private suspend fun fetchFromRelay(code: String): Result<HandoffPayload> = withContext(Dispatchers.IO) {
+    runCatching {
+        val uppercaseCode = code.trim().uppercase()
+        require(uppercaseCode.matches(Regex("^[A-Z0-9]{6}$"))) { "Kode harus 6 karakter huruf atau angka" }
+
+        val url = URL("$RELAY_URL?code=$uppercaseCode")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 10_000
+
+        val responseCode = conn.responseCode
+        if (responseCode !in 200..299) {
+            val errText = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: conn.responseMessage
+            error(errText)
+        }
+
+        val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+        val rootElement = handoffJson.parseToJsonElement(responseText).jsonObject
+        val payloadElement = rootElement["payload"] ?: error("Respon tidak memiliki payload")
+
+        when (payloadElement) {
+            is JsonPrimitive -> handoffJson.decodeFromString(payloadElement.content)
+            else -> handoffJson.decodeFromJsonElement(payloadElement)
+        }
+    }
+}
+
 @Composable
 fun HandoffScreen(
     queue: List<Song>,
     queueIndex: Int,
     positionMs: Long,
     isPlaying: Boolean,
+    likedSongs: List<Song> = emptyList(),
+    localPlaylists: List<HandoffPlaylist> = emptyList(),
+    recentSongs: List<Song> = emptyList(),
+    streakCurrent: Int = 0,
+    streakLongest: Int = 0,
+    streakTotalDays: Int = 0,
+    streakLastDate: String? = null,
     onAccept: (List<Song>, Int, Long, Boolean) -> Unit,
+    onApplyExtras: (HandoffPayload) -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -137,20 +237,41 @@ fun HandoffScreen(
     val server = remember { HandoffServer() }
     val port by server.port.collectAsStateWithLifecycle()
 
+    val payload = remember(
+        queue, queueIndex, positionMs, isPlaying,
+        likedSongs, localPlaylists, recentSongs,
+        streakCurrent, streakLongest, streakTotalDays, streakLastDate,
+    ) {
+        HandoffPayload(
+            tracks = queue.map { it.toHandoffTrack() },
+            index = queueIndex,
+            positionMs = positionMs,
+            isPlaying = isPlaying,
+            likedSongs = likedSongs.map { it.toHandoffTrack() },
+            localPlaylists = localPlaylists,
+            recentSongs = recentSongs.map { it.toHandoffTrack() },
+            streakCurrent = streakCurrent,
+            streakLongest = streakLongest,
+            streakTotalDays = streakTotalDays,
+            streakLastDate = streakLastDate,
+        )
+    }
+
     DisposableEffect(mode) {
         if (mode == HandoffMode.RECEIVE) {
             server.start(scope, token) { raw ->
-                val payload = runCatching { handoffJson.decodeFromString<HandoffPayload>(raw) }.getOrNull()
-                if (payload == null || payload.tracks.isEmpty()) {
+                val receivedPayload = runCatching { handoffJson.decodeFromString<HandoffPayload>(raw) }.getOrNull()
+                if (receivedPayload == null || receivedPayload.tracks.isEmpty()) {
                     status = "Data yang diterima tidak dikenal."
                 } else {
                     onAccept(
-                        payload.tracks.map { it.toSong() },
-                        payload.index.coerceIn(0, payload.tracks.lastIndex),
-                        payload.positionMs,
-                        payload.isPlaying,
+                        receivedPayload.tracks.map { it.toSong() },
+                        receivedPayload.index.coerceIn(0, receivedPayload.tracks.lastIndex),
+                        receivedPayload.positionMs,
+                        receivedPayload.isPlaying,
                     )
-                    status = "Diterima: ${payload.tracks.size} lagu."
+                    onApplyExtras(receivedPayload)
+                    status = "Diterima: ${receivedPayload.tracks.size} lagu."
                 }
             }
         }
@@ -172,7 +293,7 @@ fun HandoffScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Kirim antrian dan posisi lagu ke perangkat lain di Wi-Fi yang sama. Tanpa akun.",
+            text = "Kirim antrian dan posisi lagu ke perangkat lain di Wi-Fi yang sama atau Auva Web.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -220,16 +341,14 @@ fun HandoffScreen(
             }
             Spacer(Modifier.height(18.dp))
             if (mode == HandoffMode.RECEIVE) {
-                ReceivePanel(port = port, token = token)
-            } else {
-                SendPanel(
-                    payload = HandoffPayload(
-                        tracks = queue.map { it.toHandoffTrack() },
-                        index = queueIndex,
-                        positionMs = positionMs,
-                        isPlaying = isPlaying,
-                    ),
+                ReceivePanel(
+                    port = port,
+                    token = token,
+                    onAccept = onAccept,
+                    onApplyExtras = onApplyExtras,
                 )
+            } else {
+                SendPanel(payload = payload)
             }
         }
 
@@ -247,9 +366,19 @@ fun HandoffScreen(
 }
 
 @Composable
-private fun ReceivePanel(port: Int?, token: String) {
+private fun ReceivePanel(
+    port: Int?,
+    token: String,
+    onAccept: (List<Song>, Int, Long, Boolean) -> Unit,
+    onApplyExtras: (HandoffPayload) -> Unit,
+) {
     val address = remember(port) { localIpv4() }
     val content = if (port != null && address != null) "AUVAHANDOFF:$address:$port:$token" else null
+    val scope = rememberCoroutineScope()
+    var manualCode by remember { mutableStateOf("") }
+    var fetchingWeb by remember { mutableStateOf(false) }
+    var webStatus by remember { mutableStateOf<String?>(null) }
+
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = "Minta perangkat lain memindai kode ini.",
@@ -286,6 +415,71 @@ private fun ReceivePanel(port: Int?, token: String) {
                 }
             }
         }
+
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = "Atau ambil data dari Auva Web dengan kode 6 karakter:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = manualCode,
+            onValueChange = { manualCode = it.uppercase().take(6) },
+            label = { Text("Kode sinkron") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                if (fetchingWeb || manualCode.length != 6) return@Button
+                fetchingWeb = true
+                webStatus = "Mengambil data dari Auva Web…"
+                scope.launch {
+                    val res = fetchFromRelay(manualCode)
+                    fetchingWeb = false
+                    res.fold(
+                        onSuccess = { payload ->
+                            onAccept(
+                                payload.tracks.map { it.toSong() },
+                                payload.index.coerceIn(0, (payload.tracks.lastIndex).coerceAtLeast(0)),
+                                payload.positionMs,
+                                payload.isPlaying,
+                            )
+                            onApplyExtras(payload)
+                            webStatus = "Berhasil mengambil dari Auva Web: ${payload.tracks.size} lagu."
+                        },
+                        onFailure = { err ->
+                            webStatus = "Gagal mengambil dari Auva Web: ${err.message ?: "kesalahan jaringan"}"
+                        },
+                    )
+                }
+            },
+            enabled = !fetchingWeb && manualCode.length == 6,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            if (fetchingWeb) {
+                CircularProgressIndicator(
+                    modifier = Modifier.height(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            } else {
+                Text("Ambil dari Auva Web")
+            }
+        }
+        webStatus?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -311,7 +505,7 @@ private fun SendPanel(payload: HandoffPayload) {
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = "Pindai kode dari perangkat tujuan.",
+            text = "Pindai kode dari perangkat tujuan atau Auva Web.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -332,43 +526,63 @@ private fun SendPanel(payload: HandoffPayload) {
                 onDecoded = { scanned = it },
             )
             else -> {
+                val target = scanned.orEmpty()
+                val isTcp = target.startsWith("AUVAHANDOFF:")
+                val isWeb = target.startsWith("AUVAWEB:")
                 Text(
-                    text = "Kode terbaca.",
+                    text = if (isTcp || isWeb) "Kode terbaca." else "Kode tidak dikenal.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isTcp || isWeb) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        if (sending) return@Button
-                        sending = true
-                        status = "Menghubungi perangkat tujuan…"
-                        val target = scanned ?: return@Button
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    handoffJson.encodeToString(payload).let { sendHandoff(target, it) }
+                if (isTcp || isWeb) {
+                    Button(
+                        onClick = {
+                            if (sending) return@Button
+                            sending = true
+                            status = "Menghubungi target…"
+                            scope.launch {
+                                if (isTcp) {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            handoffJson.encodeToString(payload).let { sendHandoff(target, it) }
+                                        }
+                                    }
+                                    sending = false
+                                    status = result.fold(
+                                        onSuccess = { "Terkirim: ${payload.tracks.size} lagu." },
+                                        onFailure = { "Gagal mengirim: ${it.message ?: "kesalahan jaringan"}" },
+                                    )
+                                    if (result.isSuccess) scanned = null
+                                } else {
+                                    val code = target.removePrefix("AUVAWEB:").trim().uppercase()
+                                    if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
+                                        sending = false
+                                        status = "Gagal mengirim ke Auva Web: kode 6 karakter tidak valid"
+                                        return@launch
+                                    }
+                                    val result = sendToRelay(code, payload)
+                                    sending = false
+                                    status = result.fold(
+                                        onSuccess = { "Terkirim ke Auva Web: ${payload.tracks.size} lagu." },
+                                        onFailure = { "Gagal mengirim ke Auva Web: ${it.message ?: "kesalahan jaringan"}" },
+                                    )
+                                    if (result.isSuccess) scanned = null
                                 }
                             }
-                            sending = false
-                            status = result.fold(
-                                onSuccess = { "Terkirim: ${payload.tracks.size} lagu." },
-                                onFailure = { "Gagal mengirim: ${it.message ?: "kesalahan jaringan"}" },
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        if (sending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.height(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
                             )
-                            if (result.isSuccess) scanned = null
+                        } else {
+                            Text("Kirim sekarang")
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    if (sending) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.height(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Text("Kirim sekarang")
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -379,6 +593,30 @@ private fun SendPanel(payload: HandoffPayload) {
                 ) { Text("Pindai ulang") }
             }
         }
+
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(
+            onClick = {
+                if (sending) return@OutlinedButton
+                sending = true
+                val webCode = generateWebCode()
+                status = "Mengirim data ke Auva Web (Kode: $webCode)…"
+                scope.launch {
+                    val result = sendToRelay(webCode, payload)
+                    sending = false
+                    status = result.fold(
+                        onSuccess = { "Kode sinkron: $webCode — masukkan di Auva Web bagian Pengaturan → Pindahkan Data." },
+                        onFailure = { "Gagal mengirim ke Auva Web: ${it.message ?: "kesalahan jaringan"}" },
+                    )
+                }
+            },
+            enabled = !sending,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Kirim via kode ke Auva Web")
+        }
+
         status?.let {
             Spacer(Modifier.height(10.dp))
             Text(

@@ -1421,7 +1421,6 @@ class PlaybackService : MediaLibraryService() {
             com.music.bitchord.data.innertube.Innertube.cookie = com.music.bitchord.auth.AuthStore(this).cookie
         }
 
-        NetworkSpeedMonitor.init(this)
         // First, because everything below assumes it is standing up fresh and
         // one of the two ways this service starts does not give it that.
         //

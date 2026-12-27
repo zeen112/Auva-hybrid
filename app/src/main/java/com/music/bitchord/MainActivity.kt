@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -84,6 +85,7 @@ import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -136,6 +138,7 @@ import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.data.ErrorReporter
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.ambience.FocusSession
 import com.music.bitchord.data.listentogether.JamInviteLink
@@ -188,6 +191,9 @@ import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.navigation.decodeRoute
 import com.music.bitchord.ui.navigation.encode
 import com.music.bitchord.ui.screens.EqualizerPresetPage
+import com.music.bitchord.ui.screens.AssistantChatScreen
+import com.music.bitchord.ui.screens.BugReportScreen
+import com.music.bitchord.ui.screens.LocalAudioMergeScreen
 import com.music.bitchord.ui.screens.SettingsChoicePage
 import com.music.bitchord.ui.components.SpotifyImportAlert
 import com.music.bitchord.ui.screens.WearOsScreen
@@ -212,6 +218,8 @@ import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.HandoffScreen
+import com.music.bitchord.ui.screens.HandoffPlaylist
+import com.music.bitchord.ui.screens.HandoffTrack
 import com.music.bitchord.ui.screens.MixScreen
 import com.music.bitchord.ui.screens.MusicianToolsScreen
 import com.music.bitchord.ui.screens.PosterLaguScreen
@@ -492,9 +500,17 @@ class MainActivity : AppCompatActivity() {
                 // the floor the pages have always been drawn against, so it is
                 // laid down here too and the recording is opaque like the screen.
                 val windowBackground = MaterialTheme.colorScheme.background
-                val paintBackdrop: ContentDrawScope.() -> Unit = remember(windowBackground) {
+                val auroraPrimary = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+                val auroraTertiary = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.05f)
+                val paintBackdrop: ContentDrawScope.() -> Unit =
+                    remember(windowBackground, auroraPrimary, auroraTertiary) {
                     {
                         drawRect(windowBackground)
+                        drawRect(
+                            Brush.linearGradient(
+                                listOf(auroraPrimary, Color.Transparent, auroraTertiary),
+                            ),
+                        )
                         drawContent()
                     }
                 }
@@ -614,6 +630,7 @@ private fun BitChordApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val pendingErrorReport by ErrorReporter.pendingReport.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
     // Recording the backdrop layer costs a draw pass, so it only runs when a
@@ -1445,6 +1462,24 @@ private fun BitChordApp(
     }
 
     val scope = rememberCoroutineScope()
+
+    if (pendingErrorReport != null) {
+        AlertDialog(
+            onDismissRequest = { ErrorReporter.dismissPending(context) },
+            title = { Text(stringResource(R.string.crash_report_prompt_title)) },
+            text = { Text(stringResource(R.string.crash_report_prompt_body)) },
+            confirmButton = {
+                TextButton(onClick = { ErrorReporter.sendPending(context) }) {
+                    Text(stringResource(R.string.crash_report_send))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { ErrorReporter.dismissPending(context) }) {
+                    Text(stringResource(R.string.crash_report_skip))
+                }
+            },
+        )
+    }
 
     // Copies tracks to the WebDAV server, leaving the local files alone.
     // A clash suspends the batch on WebDavUploads.conflict until the dialog
@@ -2553,10 +2588,9 @@ private fun BitChordApp(
     val karaokeManager = remember(context.applicationContext, scope) {
         KaraokeModeManager(
             context = context.applicationContext,
-            controllerProvider = { controller },
             currentSongProvider = { player.song },
             positionProvider = { controller?.currentPosition ?: player.position.positionMs },
-            onPlayOfficial = { target, posMs ->
+            onPlayKaraokeTrack = { target, posMs ->
                 scope.launch {
                     val original = com.music.bitchord.ui.player.KaraokeModeState.snapshot.value?.originalSong
                     val tagged = target.copy(
@@ -2675,7 +2709,6 @@ private fun BitChordApp(
             },
             onEnterKaraoke = { karaokeManager.enter() },
             onExitKaraoke = { karaokeManager.exit() },
-            onDeleteKaraokeCache = { karaokeManager.deleteCache() },
             onLiveCanvasChanged = { playerLiveCanvas = it },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
@@ -2950,6 +2983,13 @@ private fun BitChordApp(
             lyricsProviderStates = lyricsProviderStates,
             onSelectLyricsProvider = viewModel::selectLyricsProvider,
             lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
+            onRetryLyrics = {
+                if (AppSettings.lyricsSources.value.isEmpty()) {
+                    showLyricsSources = true
+                } else {
+                    viewModel.retryLyrics()
+                }
+            },
             lyricsOffsetOpen = showLyricsOffset,
             onDismissLyricsOffset = { showLyricsOffset = false },
             onListenTogether = {
@@ -3638,11 +3678,35 @@ private fun BitChordApp(
                 },
             )
         } else if (pageRoute == AppRoute.Handoff) {
+            val handoffLikedSongs = (libraryState as? UiState.Success)?.data?.likedSongs.orEmpty()
+            val handoffRecentSongs = (historyState as? UiState.Success)?.data.orEmpty()
+            val handoffLocalPlaylists = localPlaylists.map { pl ->
+                HandoffPlaylist(
+                    name = pl.title,
+                    tracks = pl.songs.map { s ->
+                        HandoffTrack(
+                            videoId = s.videoId,
+                            title = s.title,
+                            artist = s.artist,
+                            thumbnailUrl = s.thumbnailUrl,
+                            durationText = s.durationText,
+                            isVideo = s.isVideo,
+                        )
+                    },
+                )
+            }
             HandoffScreen(
                 queue = player.queue,
                 queueIndex = player.queueIndex,
                 positionMs = player.position.positionMs,
                 isPlaying = player.isPlaying,
+                likedSongs = handoffLikedSongs,
+                localPlaylists = handoffLocalPlaylists,
+                recentSongs = handoffRecentSongs,
+                streakCurrent = listeningStreak.current,
+                streakLongest = listeningStreak.longest,
+                streakTotalDays = listeningStreak.totalDays,
+                streakLastDate = listeningStreak.lastQualified?.toString(),
                 onAccept = { songs, index, position, playing ->
                     if (songs.isNotEmpty()) {
                         playFrom(songs, index, QueueSource("Handoff", PlaybackSourceType.QUEUE))
@@ -3650,6 +3714,53 @@ private fun BitChordApp(
                             delay(600)
                             controller?.seekTo(position.coerceAtLeast(0L))
                             if (!playing) controller?.pause()
+                        }
+                    }
+                },
+                onApplyExtras = { extraPayload ->
+                    if (extraPayload.streakCurrent > 0 || extraPayload.streakLongest > 0 || extraPayload.streakTotalDays > 0 || !extraPayload.streakLastDate.isNullOrBlank()) {
+                        runCatching {
+                            val lastQual = extraPayload.streakLastDate?.let { dateStr ->
+                                runCatching { java.time.LocalDate.parse(dateStr) }.getOrNull()
+                            }
+                            AppSettings.setListeningStreak(
+                                com.music.bitchord.data.stats.StreakStatus(
+                                    current = extraPayload.streakCurrent,
+                                    longest = extraPayload.streakLongest,
+                                    totalDays = extraPayload.streakTotalDays,
+                                    lastQualified = lastQual,
+                                ),
+                            )
+                        }
+                    }
+                    runCatching {
+                        extraPayload.likedSongs.forEach { track ->
+                            if (track.videoId.isNotBlank()) {
+                                if (viewModel.likeStatusOf(track.videoId) != com.music.bitchord.data.model.LikeStatus.LIKE) {
+                                    viewModel.setLike(track.videoId, com.music.bitchord.data.model.LikeStatus.LIKE)
+                                }
+                            }
+                        }
+                    }
+                    runCatching {
+                        val existingNames = com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.value
+                            .map { it.title.lowercase(java.util.Locale.ROOT) }
+                            .toSet()
+                        extraPayload.localPlaylists.forEach { playlist ->
+                            val cleanName = playlist.name.trim()
+                            if (cleanName.isNotEmpty() && cleanName.lowercase(java.util.Locale.ROOT) !in existingNames) {
+                                val songs = playlist.tracks.map { tr ->
+                                    Song(
+                                        videoId = tr.videoId,
+                                        title = tr.title,
+                                        artist = tr.artist,
+                                        thumbnailUrl = tr.thumbnailUrl,
+                                        durationText = tr.durationText,
+                                        isVideo = tr.isVideo,
+                                    )
+                                }
+                                com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(cleanName, songs)
+                            }
                         }
                     }
                 },
@@ -3825,6 +3936,28 @@ private fun BitChordApp(
                 onConfirmBitPerfect = { confirmBitPerfect = it },
                 contentPadding = listPadding,
             )
+        } else if (pageRoute == AppRoute.Assistant) {
+            val q = player.queue
+            val idx = player.queueIndex
+            val curSong = player.song
+            val nxtSong = q.getOrNull(idx + 1)
+            val prvSong = q.getOrNull(idx - 1)
+            AssistantChatScreen(
+                currentSong = curSong,
+                nextSong = nxtSong,
+                previousSong = prvSong,
+                isPlaying = player.isPlaying,
+                queue = q,
+                onPlayNext = { controller?.seekToNextMediaItem() },
+                onPlayPrevious = { controller?.seekToPreviousMediaItem() },
+                onTogglePlayPause = { togglePlayPause() },
+                onEnableKaraoke = { karaokeManager.enter() },
+                contentPadding = listPadding,
+            )
+        } else if (pageRoute == AppRoute.BugReport) {
+            BugReportScreen(contentPadding = listPadding)
+        } else if (pageRoute == AppRoute.LocalAudioMerge) {
+            LocalAudioMergeScreen(contentPadding = listPadding)
         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
             // The main page and every category's page are the
             // one screen, each showing its own share of the rows.
@@ -3854,6 +3987,9 @@ private fun BitChordApp(
                 onHandoff = { navigator.push(AppRoute.Handoff) },
                 onMusicianTools = { navigator.push(AppRoute.MusicianTools) },
                 onOpenAbout = { navigator.push(AppRoute.About) },
+                onOpenAssistant = { navigator.push(AppRoute.Assistant) },
+                onOpenBugReport = { navigator.push(AppRoute.BugReport) },
+                onOpenAudioMerge = { navigator.push(AppRoute.LocalAudioMerge) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onAppLanguage = { showAppLanguage = true },
                 onEditSignatureApi = { editingSignatureApi = true },
@@ -4702,6 +4838,9 @@ private fun BitChordApp(
                         AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
                         AppRoute.DriveDevices -> stringResource(R.string.drive_devices_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
+                        AppRoute.Assistant -> stringResource(R.string.auva_assistant)
+                        AppRoute.BugReport -> stringResource(R.string.bug_report_title)
+                        AppRoute.LocalAudioMerge -> stringResource(R.string.audio_merge_title)
                         AppRoute.Settings -> stringResource(R.string.settings)
                         is AppRoute.SettingsSection -> stringResource(route.category.title)
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
@@ -5036,23 +5175,26 @@ private fun BitChordApp(
                     },
                 )
 
-                // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-
                 // Whichever bar is drawing reports its height here, for the
                 // guard to read at layout — never in composition, see the guard.
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+
+                // Drawn before the bars so their own glass reads on top of it.
+                if (route == null && detail == null) {
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null,
+                        // Not the wash: by the foot of the screen the page has finished
+                        // easing out of it and into this, so this is what is actually
+                        // under the tab bar.
+                        pageColor = chromePageColor,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+
+                    FloatingBarsTapGuard(
+                        barsHeight = { floatingBarsHeight.intValue },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
 
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —

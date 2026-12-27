@@ -1,8 +1,5 @@
 package com.music.bitchord.playback.network
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.settings.AppSettings
@@ -10,14 +7,45 @@ import com.music.bitchord.data.settings.AudioQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.max
+
+internal class NetworkTransferWindow(
+    private val windowMs: Long = 5_000L,
+    private val minWindowMs: Long = 1_500L,
+    private val minBytes: Long = 24 * 1024L,
+    private val idleResetMs: Long = 1_500L,
+) {
+    private var bytes = 0L
+    private var startedAt: Long? = null
+    private var lastAt = 0L
+
+    fun record(byteCount: Int, now: Long): Int? {
+        if (byteCount <= 0) return null
+        if (startedAt == null || now < lastAt || now - lastAt >= idleResetMs) {
+            bytes = 0L
+            startedAt = now
+        }
+        bytes += byteCount.toLong()
+        lastAt = now
+        val elapsed = now - (startedAt ?: now)
+        if (elapsed < windowMs || bytes < minBytes) {
+            if (elapsed < minWindowMs * 2 || bytes < minBytes * 4) return null
+        }
+        val sampleKbps = ((bytes * 8L) / elapsed.coerceAtLeast(1L)).toInt()
+        bytes = 0L
+        startedAt = now
+        return sampleKbps
+    }
+
+    fun reset() {
+        bytes = 0L
+        startedAt = null
+        lastAt = 0L
+    }
+}
 
 object NetworkSpeedMonitor {
 
     private const val TAG = "BitChord"
-    private const val WINDOW_MS = 5_000L
-    private const val MIN_WINDOW_MS = 1_500L
-    private const val MIN_BYTES = 24 * 1024L
     private const val DOWNGRADE_STREAK = 2
     private const val UPGRADE_STABLE_MS = 30_000L
     private const val BUFFERING_WINDOW_MS = 60_000L
@@ -25,17 +53,8 @@ object NetworkSpeedMonitor {
     private const val DOWNGRADE_COOLDOWN_MS = 20_000L
     private const val UPGRADE_COOLDOWN_MS = 45_000L
 
-    private data class SampleWindow(
-        var bytes: Long = 0L,
-        var startedAt: Long = 0L,
-        var lastAt: Long = 0L,
-    )
-
-    private val window = SampleWindow()
+    private val window = NetworkTransferWindow()
     private val lock = Any()
-
-    @Volatile
-    private var appContext: Context? = null
 
     @Volatile
     private var lastBufferingAt: Long = 0L
@@ -58,32 +77,10 @@ object NetworkSpeedMonitor {
     private val _estimatedKbps = MutableStateFlow<Int?>(null)
     val estimatedKbps: StateFlow<Int?> = _estimatedKbps.asStateFlow()
 
-    fun init(context: Context) {
-        appContext = context.applicationContext
-    }
-
     fun onTransfer(bytes: Int, network: Boolean) {
         if (!network || bytes <= 0) return
         val now = SystemClock.elapsedRealtime()
-        var sampleKbps: Int? = null
-        synchronized(lock) {
-            if (window.startedAt == 0L) {
-                window.startedAt = now
-                window.lastAt = now
-            }
-            window.bytes += bytes.toLong()
-            window.lastAt = now
-            val elapsed = now - window.startedAt
-            if (elapsed >= WINDOW_MS && window.bytes >= MIN_BYTES) {
-                sampleKbps = ((window.bytes * 8L) / max(1L, elapsed)).toInt()
-                window.bytes = 0L
-                window.startedAt = now
-            } else if (elapsed >= MIN_WINDOW_MS * 2 && window.bytes >= MIN_BYTES * 4) {
-                sampleKbps = ((window.bytes * 8L) / max(1L, elapsed)).toInt()
-                window.bytes = 0L
-                window.startedAt = now
-            }
-        }
+        val sampleKbps = synchronized(lock) { window.record(bytes, now) }
         val kbps = sampleKbps ?: return
         onSpeedSample(kbps, now)
     }
@@ -126,9 +123,7 @@ object NetworkSpeedMonitor {
 
     fun reset() {
         synchronized(lock) {
-            window.bytes = 0L
-            window.startedAt = 0L
-            window.lastAt = 0L
+            window.reset()
         }
         lowStreak = 0
         stableSince = 0L
@@ -140,24 +135,17 @@ object NetworkSpeedMonitor {
     }
 
     private fun onSpeedSample(kbps: Int, now: Long) {
-        val linkKbps = linkDownstreamKbps()
-        val effectiveKbps = when {
-            linkKbps == null -> kbps
-            kbps <= 0 -> linkKbps
-            else -> minOf(kbps, linkKbps)
-        }
-        _estimatedKbps.value = effectiveKbps
-        val desired = desiredFor(effectiveKbps)
+        _estimatedKbps.value = kbps
+        val desired = desiredFor(kbps)
         val base = AppSettings.effectiveAudioQuality
-        val actualBase = base
-        val target = minOf(desired, actualBase)
+        val target = minOf(desired, base)
         val current = _recommendedCeiling.value
 
         if (current == null) {
-            if (target.ordinal < actualBase.ordinal) {
+            if (target.ordinal < base.ordinal) {
                 lowStreak += 1
                 if (lowStreak >= DOWNGRADE_STREAK) {
-                    applyCeiling(target, now, "speed ${effectiveKbps}kbps")
+                    applyCeiling(target, now, "speed ${kbps}kbps")
                     lowStreak = 0
                 }
             } else {
@@ -171,7 +159,7 @@ object NetworkSpeedMonitor {
             lowStreak += 1
             stableSince = 0L
             if (lowStreak >= DOWNGRADE_STREAK) {
-                applyCeiling(target, now, "speed ${effectiveKbps}kbps")
+                applyCeiling(target, now, "speed ${kbps}kbps")
                 lowStreak = 0
             }
             return
@@ -180,19 +168,19 @@ object NetworkSpeedMonitor {
         lowStreak = 0
         if (target.ordinal > current.ordinal) {
             if (stableSince == 0L) stableSince = now
-            val wanted = minOf(desired, actualBase)
+            val wanted = minOf(desired, base)
             if (wanted.ordinal > current.ordinal && now - stableSince >= UPGRADE_STABLE_MS) {
-                if (wanted == actualBase) {
-                    clearCeiling(now, "stable ${effectiveKbps}kbps")
+                if (wanted == base) {
+                    clearCeiling(now, "stable ${kbps}kbps")
                 } else {
-                    applyCeiling(wanted, now, "stable ${effectiveKbps}kbps")
+                    applyCeiling(wanted, now, "stable ${kbps}kbps")
                 }
                 stableSince = now
             }
         } else {
             stableSince = now
-            if (current.ordinal >= actualBase.ordinal && current != actualBase) {
-                _recommendedCeiling.value = actualBase
+            if (current.ordinal >= base.ordinal && current != base) {
+                _recommendedCeiling.value = base
             }
         }
     }
@@ -234,13 +222,4 @@ object NetworkSpeedMonitor {
 
     private fun minOf(a: AudioQuality, b: AudioQuality): AudioQuality = if (a.ordinal <= b.ordinal) a else b
 
-    private fun linkDownstreamKbps(): Int? {
-        val context = appContext ?: return null
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val network = manager.activeNetwork ?: return null
-        val caps = manager.getNetworkCapabilities(network) ?: return null
-        val downstream = caps.linkDownstreamBandwidthKbps
-        if (downstream <= 0) return null
-        return downstream
-    }
 }

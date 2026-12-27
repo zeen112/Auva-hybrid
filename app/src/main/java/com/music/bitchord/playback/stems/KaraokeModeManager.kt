@@ -1,18 +1,16 @@
 package com.music.bitchord.playback.stems
 
 import android.content.Context
-import java.io.File
-import androidx.media3.session.MediaController
+import android.net.Uri
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.durationMillis
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.KaraokeModeState
 import com.music.bitchord.ui.player.KaraokePhase
 import com.music.bitchord.ui.player.KaraokeSnapshot
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -22,13 +20,13 @@ import java.util.Locale
 
 class KaraokeModeManager(
     private val context: Context,
-    private val controllerProvider: () -> MediaController?,
     private val currentSongProvider: () -> Song?,
     private val positionProvider: () -> Long,
-    private val onPlayOfficial: (Song, Long) -> Unit,
+    private val onPlayKaraokeTrack: (Song, Long) -> Unit,
     private val onRestoreOriginal: (Song, Long) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val separator = StemSeparator(context)
     private var job: Job? = null
 
     fun enter() {
@@ -37,7 +35,7 @@ class KaraokeModeManager(
             KaraokeModeState.statusText.value = "Karaoke tidak ditemukan"
             return
         }
-        if (song.videoId.startsWith("karaoke:")) {
+        if (song.localUri != null && KaraokeModeState.instrumentalUri.value == song.localUri) {
             KaraokeModeState.phase.value = KaraokePhase.READY_LOCAL
             KaraokeModeState.statusText.value = "Memutar: ${song.title}"
             KaraokeModeState.separationProgress.value = null
@@ -62,17 +60,64 @@ class KaraokeModeManager(
         refreshCacheBytes()
         job?.cancel()
         job = scope.launch {
-            val official = runCatching { findOfficialKaraoke(song) }.getOrNull()
+            if (hasLocalAudio(song)) {
+                KaraokeModeState.phase.value = KaraokePhase.SEPARATING
+                KaraokeModeState.statusText.value = "Memisahkan vokal di perangkat…"
+                try {
+                    val result = separator.separate(song) { progress, message ->
+                        KaraokeModeState.separationProgress.value = progress
+                        KaraokeModeState.statusText.value = message
+                    }
+                    val uri = Uri.fromFile(result.instrumental).toString()
+                    val instrumental = song.copy(
+                        videoId = uri,
+                        localUri = uri,
+                        localPath = result.instrumental.absolutePath,
+                        isVideo = false,
+                        playbackSource = "Karaoke",
+                    )
+                    KaraokeModeState.instrumentalUri.value = uri
+                    KaraokeModeState.snapshot.value =
+                        KaraokeModeState.snapshot.value?.copy(switchedToSongId = instrumental.videoId)
+                    KaraokeModeState.phase.value = KaraokePhase.READY_LOCAL
+                    KaraokeModeState.statusText.value = "Memutar instrumental lokal"
+                    KaraokeModeState.separationProgress.value = 1f
+                    onPlayKaraokeTrack(instrumental, position)
+                    refreshCacheBytes()
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    KaraokeModeState.phase.value = KaraokePhase.FAILED
+                    KaraokeModeState.statusText.value =
+                        "Pemisahan vokal lokal gagal: ${error.message ?: "kesalahan tidak diketahui"}"
+                    KaraokeModeState.separationProgress.value = null
+                    refreshCacheBytes()
+                    return@launch
+                }
+            }
+
+            val official = try {
+                findOfficialKaraoke(song)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                KaraokeModeState.phase.value = KaraokePhase.FAILED
+                KaraokeModeState.statusText.value =
+                    "Pencarian karaoke gagal: ${error.message ?: "kesalahan tidak diketahui"}"
+                return@launch
+            }
             if (official != null) {
                 KaraokeModeState.phase.value = KaraokePhase.PLAYING_OFFICIAL
                 KaraokeModeState.statusText.value = "Memutar: ${official.title}"
                 KaraokeModeState.separationProgress.value = null
                 KaraokeModeState.snapshot.value = KaraokeModeState.snapshot.value?.copy(switchedToSongId = official.videoId)
-                onPlayOfficial(official, position)
+                onPlayKaraokeTrack(official, position)
                 return@launch
             }
             KaraokeModeState.phase.value = KaraokePhase.FAILED
-            KaraokeModeState.statusText.value = "Karaoke tidak ditemukan"
+            KaraokeModeState.statusText.value =
+                "Karaoke resmi tidak ditemukan. Unduh lagu agar vokal bisa dipisahkan secara lokal."
         }
     }
 
@@ -93,19 +138,27 @@ class KaraokeModeManager(
 
     fun deleteCache() {
         scope.launch(Dispatchers.IO) {
-            cacheDir().listFiles()?.forEach { runCatching { it.delete() } }
+            val cleared = separator.clearAllCache()
             withContext(Dispatchers.Main) {
                 KaraokeModeState.instrumentalUri.value = null
                 refreshCacheBytes()
+                if (!cleared) {
+                    KaraokeModeState.statusText.value = "Cache karaoke gagal dihapus"
+                }
             }
         }
     }
 
     fun refreshCacheBytes() {
         scope.launch(Dispatchers.IO) {
-            val bytes = cacheDir().listFiles()?.sumOf { it.length() } ?: 0L
+            val bytes = separator.cacheBytes()
             withContext(Dispatchers.Main) { KaraokeModeState.cacheBytes.value = bytes }
         }
+    }
+
+    private fun hasLocalAudio(song: Song): Boolean {
+        val uri = song.localUri?.let(Uri::parse)
+        return uri?.scheme == "file" || uri?.scheme == "content" || !song.localPath.isNullOrBlank()
     }
 
     private suspend fun findOfficialKaraoke(song: Song): Song? {
@@ -164,20 +217,4 @@ class KaraokeModeManager(
             .distinct()
     }
 
-    private fun cacheDir(): File = File(context.cacheDir, "karaoke_inst").apply { mkdirs() }
-
-    private fun songKey(song: Song): String {
-        val raw = (song.localUri ?: song.videoId).ifBlank { song.title + "|" + song.artist }
-        val safe = raw.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "_").take(80)
-        val hash = raw.hashCode().toUInt().toString(16)
-        return safe.trim('_').ifBlank { "song" } + "_" + hash
-    }
-
-    private fun cachedInstrumental(song: Song): java.io.File? {
-        val f = File(cacheDir(), songKey(song) + ".m4a")
-        if (f.exists() && f.length() > 1024) return f
-        val wav = File(cacheDir(), songKey(song) + ".wav")
-        if (wav.exists() && wav.length() > 44) return wav
-        return null
-    }
 }

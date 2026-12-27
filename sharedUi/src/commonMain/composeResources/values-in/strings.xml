@@ -81,6 +81,7 @@
         <item>Hampir menemukan kata-katanya</item>
     </string-array>
     <string name="lyrics_not_available">Lirik tidak tersedia</string>
+    <string name="lyrics_retry">Coba cari lagi</string>
     <string name="lyrics_offset">Offset lirik</string>
     <string name="lyrics_offset_description">Nilai positif menampilkan lirik lebih cepat</string>
     <string name="lyrics_offset_reset">Reset</string>

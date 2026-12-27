@@ -126,11 +126,13 @@ object LyricsRepository {
          * title and artist with no duration to compare against.
          */
         isVideo: Boolean = false,
+        /** Re-asks sources rejected earlier in this session, for an explicit user retry. */
+        forceRefresh: Boolean = false,
     ): Result? = coroutineScope {
         val first = attempt(
             videoId, title, artist, durationMs, album, sources, order,
             prioritizeSyllableSync, isrc, onSourceStarted, onSourceResult,
-            onSourceCancelled, isVideo,
+            onSourceCancelled, isVideo, forceRefresh = forceRefresh,
         )
         if (first != null || !isVideo) return@coroutineScope first
         // The video's own id found nothing anywhere, and the audio catalogues
@@ -140,7 +142,7 @@ object LyricsRepository {
         attempt(
             videoId, title, artist, 0L, album, sources, order,
             prioritizeSyllableSync, isrc, onSourceStarted, onSourceResult,
-            onSourceCancelled, isVideo, excludeVideoIdSources = true,
+            onSourceCancelled, isVideo, excludeVideoIdSources = true, forceRefresh = forceRefresh,
         )
     }
 
@@ -165,8 +167,9 @@ object LyricsRepository {
         onSourceCancelled: ((LyricsSource) -> Unit)?,
         isVideo: Boolean,
         excludeVideoIdSources: Boolean = false,
+        forceRefresh: Boolean = false,
     ): Result? {
-        val rejected = rejectedFor(videoId)
+        val rejected = if (forceRefresh) emptySet() else rejectedFor(videoId)
         val sequence = (order + LyricsSource.offered)
             .distinct()
             .filter { it in sources && !it.hidden && it !in rejected }

@@ -57,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -628,6 +629,7 @@ internal fun CurrentLyricStrip(
     loadingText: String,
     onClick: () -> Unit,
     onSearchUnavailable: () -> Unit = {},
+    onRetryLyrics: () -> Unit = {},
 ) {
     // Compute the active lyric text so we can determine RTL direction at the
     // strip level.  This lets us override the parent Column's forced
@@ -681,6 +683,7 @@ internal fun CurrentLyricStrip(
                 LyricsUnavailableLine(
                     trackKey = trackKey,
                     onClick = onSearchUnavailable,
+                    onRetry = onRetryLyrics,
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(align),
@@ -3280,6 +3283,7 @@ private fun CurrentLyricLine(
 private fun LyricsUnavailableLine(
     trackKey: Any,
     onClick: () -> Unit = {},
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val alpha by animateFloatAsState(
@@ -3287,17 +3291,25 @@ private fun LyricsUnavailableLine(
         animationSpec = tween(durationMillis = 300),
         label = "lyricsUnavailableAlpha",
     )
-    Text(
-        text = stringResource(Res.string.lyrics_not_available),
-        style = MaterialTheme.typography.titleMedium,
-        color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp)
-            .graphicsLayer { this.alpha = alpha },
-    )
+    Row(
+        modifier = modifier.graphicsLayer { this.alpha = alpha },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(Res.string.lyrics_not_available),
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clickable(onClick = onClick)
+                .padding(vertical = 4.dp),
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(Res.string.lyrics_retry))
+        }
+    }
 }
 
 /** Stands in for [CurrentLyricLine] while a lookup is still in flight. */

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -26,37 +27,63 @@ val AppleMusicAccent = Color(0xFFFA2D48)
 val AccentRed = AppleMusicAccent
 
 private val DarkColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
+    primary = Color(0xFFC6B2FF),
+    onPrimary = Color(0xFF21153B),
     secondary = AppleMusicAccent,
     onSecondary = Color.White,
-    tertiary = Color(0xFFFF6B81),
-    onTertiary = Color.White,
-    background = Color(0xFF0A0A0C),
-    onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF141416),
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF1C1C1F),
-    onSurfaceVariant = Color(0xFFAEAEB2),
-    outline = Color(0xFF3A3A3C),
-    outlineVariant = Color(0xFF2C2C2E),
+    tertiary = Color(0xFF76DAD3),
+    onTertiary = Color(0xFF09201F),
+    background = Color(0xFF0B0D14),
+    onBackground = Color(0xFFF4F1FC),
+    surface = Color(0xFF12141D),
+    onSurface = Color(0xFFF4F1FC),
+    surfaceVariant = Color(0xFF1B1D28),
+    onSurfaceVariant = Color(0xFFB9B7C5),
+    outline = Color(0xFF454653),
+    outlineVariant = Color(0xFF2C2E3A),
+).withGlassSurfaces(
+    lowest = Color(0xFF0D0F17),
+    low = Color(0xFF171A24),
+    container = Color(0xFF1B1E29),
+    high = Color(0xFF212431),
+    highest = Color(0xFF282B39),
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF111111),
+    primary = Color(0xFF6248C8),
     onPrimary = Color.White,
     secondary = AppleMusicAccent,
     onSecondary = Color.White,
-    tertiary = Color(0xFFD70015),
+    tertiary = Color(0xFF007F85),
     onTertiary = Color.White,
-    background = Color(0xFFF2F2F7),
-    onBackground = Color(0xFF111111),
+    background = Color(0xFFF6F4FB),
+    onBackground = Color(0xFF181622),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF111111),
-    surfaceVariant = Color(0xFFEAEAEE),
-    onSurfaceVariant = Color(0xFF636366),
-    outline = Color(0xFFC7C7CC),
-    outlineVariant = Color(0xFFD1D1D6),
+    onSurface = Color(0xFF181622),
+    surfaceVariant = Color(0xFFF0EDF7),
+    onSurfaceVariant = Color(0xFF625F6E),
+    outline = Color(0xFFCAC5D5),
+    outlineVariant = Color(0xFFDDD9E6),
+).withGlassSurfaces(
+    lowest = Color(0xFFF8F6FC),
+    low = Color(0xFFFFFFFF),
+    container = Color(0xFFF5F2FA),
+    high = Color(0xFFEFECF6),
+    highest = Color(0xFFE9E6F1),
+)
+
+private fun ColorScheme.withGlassSurfaces(
+    lowest: Color,
+    low: Color,
+    container: Color,
+    high: Color,
+    highest: Color,
+) = copy(
+    surfaceContainerLowest = lowest,
+    surfaceContainerLow = low.copy(alpha = 0.82f),
+    surfaceContainer = container.copy(alpha = 0.88f),
+    surfaceContainerHigh = high.copy(alpha = 0.92f),
+    surfaceContainerHighest = highest.copy(alpha = 0.96f),
 )
 
 /**

@@ -33,6 +33,9 @@ sealed interface AppRoute {
     data object Discord : AppRoute
     data object Spotify : AppRoute
     data object Downloads : AppRoute
+    data object Assistant : AppRoute
+    data object BugReport : AppRoute
+    data object LocalAudioMerge : AppRoute
 
     /** Settings → Backup and Restore → Google Drive backup. */
     data object DriveBackup : AppRoute
@@ -109,6 +112,9 @@ private val simpleRoutes: List<AppRoute> = listOf(
     AppRoute.Discord,
     AppRoute.Spotify,
     AppRoute.Downloads,
+    AppRoute.Assistant,
+    AppRoute.BugReport,
+    AppRoute.LocalAudioMerge,
     AppRoute.DriveBackup,
     AppRoute.DriveDevices,
     AppRoute.Moods,

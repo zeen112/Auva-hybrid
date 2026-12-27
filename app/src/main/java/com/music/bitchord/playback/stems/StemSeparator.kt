@@ -693,6 +693,16 @@ class StemSeparator(private val context: Context) {
         if (dir.exists()) dir.deleteRecursively()
     }
 
+    fun clearAllCache(): Boolean {
+        val dir = File(context.filesDir, "stem_cache")
+        return !dir.exists() || dir.deleteRecursively()
+    }
+
+    fun cacheBytes(): Long {
+        val dir = File(context.filesDir, "stem_cache")
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     private fun cleanupTemp(dir: File) {
         dir.listFiles()?.forEach { f ->
             if (f.name.endsWith(".tmp.wav") || f.name.endsWith(".tmp")) runCatching { f.delete() }

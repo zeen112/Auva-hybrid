@@ -83,7 +83,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1114,13 +1113,13 @@ fun NowPlayingScreen(
     lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
     onSelectLyricsProvider: (LyricsSource) -> Unit,
     lyricsUnavailable: Boolean,
+    onRetryLyrics: () -> Unit = {},
     lyricsOffsetOpen: Boolean,
     onDismissLyricsOffset: () -> Unit,
     onApplyKaraokeAudio: () -> String? = { null },
     onRestoreKaraokeAudio: (String?) -> Unit = {},
     onEnterKaraoke: () -> Unit = {},
     onExitKaraoke: () -> Unit = {},
-    onDeleteKaraokeCache: () -> Unit = {},
     /** The width of the window the player is in — see [fullBleedArtworkAvailable]. */
     windowWidth: Dp,
     /**
@@ -2875,6 +2874,7 @@ fun NowPlayingScreen(
                                         loadingText = lyricsLoadingText,
                                         onClick = openLyrics,
                                         onSearchUnavailable = { showLyricsProviders = true },
+                                        onRetryLyrics = onRetryLyrics,
                                     )
                                 }
                             } else {
@@ -5115,6 +5115,7 @@ fun NowPlayingScreen(
                             // closes lyrics behind the queue.
                             onClick = openLyrics,
                             onSearchUnavailable = { showLyricsProviders = true },
+                            onRetryLyrics = onRetryLyrics,
                         )
                     }
                     if (!lyricsOpen && !syncedLyricsEnabled) {
@@ -5223,6 +5224,7 @@ fun NowPlayingScreen(
                         val karaokeStatus by KaraokeModeState.statusText.collectAsStateWithLifecycle()
                         val karaokeIndicatorText = when (karaokePhase) {
                             KaraokePhase.SEARCHING -> karaokeStatus ?: "Mencari karaoke…"
+                            KaraokePhase.SEPARATING -> karaokeStatus ?: "Memisahkan vokal di perangkat…"
                             KaraokePhase.PLAYING_OFFICIAL -> karaokeStatus ?: "Memutar: karaoke"
                             KaraokePhase.FAILED -> karaokeStatus ?: "Karaoke tidak ditemukan"
                             else -> karaokeStatus ?: "Karaoke aktif"
@@ -5262,8 +5264,19 @@ fun NowPlayingScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 8.dp)
-                                    .height(3.dp),
-                            )
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.18f)),
+                            ) {
+                                if (karaokePhase == KaraokePhase.SEPARATING) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(karaokeProgress?.coerceIn(0f, 1f) ?: 0f)
+                                            .fillMaxSize()
+                                            .background(Color.White.copy(alpha = 0.82f)),
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier
@@ -5302,7 +5315,7 @@ fun NowPlayingScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = { onDeleteKaraokeCache(); com.music.bitchord.ui.player.KaraokeModeState.requestDeleteCache() }, enabled = karaokeControlsVisible) {
+                                    TextButton(onClick = { com.music.bitchord.ui.player.KaraokeModeState.requestDeleteCache() }, enabled = karaokeControlsVisible) {
                                         Text(stringResource(Res.string.karaoke_cache_clear), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
                                     }
                                     Text(stringResource(Res.string.karaoke_cache_keep), color = Color.White.copy(alpha = 0.58f), style = MaterialTheme.typography.labelSmall)

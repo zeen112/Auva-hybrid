@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -159,6 +161,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import com.music.bitchord.ui.components.PillSegmentedControl
 import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.languageDisplayNameRes
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.SearchField
@@ -170,6 +173,8 @@ import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.CrashReportPolicy
+import com.music.bitchord.data.ErrorReporter
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioOutputStatus
@@ -226,6 +231,9 @@ fun SettingsScreen(
     onHandoff: () -> Unit,
     onMusicianTools: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenAssistant: () -> Unit,
+    onOpenBugReport: () -> Unit,
+    onOpenAudioMerge: () -> Unit,
     onWearOs: () -> Unit,
     onAppLanguage: () -> Unit,
     onEditSignatureApi: () -> Unit,
@@ -250,6 +258,8 @@ fun SettingsScreen(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val crashReportPolicy by ErrorReporter.crashPolicy.collectAsStateWithLifecycle()
+    var showCrashPolicyDialog by rememberSaveable { mutableStateOf(false) }
 
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
@@ -708,7 +718,13 @@ fun SettingsScreen(
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
             if (!searching) {
-                SettingsCategoryList(onOpen = onOpenSection, onOpenAbout = onOpenAbout)
+                SettingsCategoryList(
+                    onOpen = onOpenSection,
+                    onOpenAbout = onOpenAbout,
+                    onOpenAssistant = onOpenAssistant,
+                    onOpenBugReport = onOpenBugReport,
+                    onOpenAudioMerge = onOpenAudioMerge,
+                )
                 if (watchAvailable) {
                     SettingsGroup {
                         WearOsSettingsRow(onClick = onWearOs)
@@ -2097,6 +2113,22 @@ fun SettingsScreen(
                     onClick = { AppSettings.setStopOnTaskRemoved(!stopOnTaskRemoved) },
                 )
             }
+            val crashReportsTitle = stringResource(R.string.crash_report_policy_title)
+            row(crashReportsTitle, "crash", "report", "bug", "privacy") {
+                SettingsRow(
+                    icon = Icons.Rounded.BugReport,
+                    title = crashReportsTitle,
+                    subtitle = stringResource(R.string.crash_report_policy_subtitle),
+                    value = stringResource(
+                        when (crashReportPolicy) {
+                            CrashReportPolicy.ALWAYS -> R.string.crash_policy_always
+                            CrashReportPolicy.ASK -> R.string.crash_policy_ask
+                            CrashReportPolicy.NEVER -> R.string.crash_policy_never
+                        },
+                    ),
+                    onClick = { showCrashPolicyDialog = true },
+                )
+            }
             // The other half of music stopping in the background: even with
             // the service running, the system's battery saver can kill it.
             // This asks for the exemption directly, with the current state
@@ -2590,6 +2622,41 @@ fun SettingsScreen(
         )
     }
 
+    if (showCrashPolicyDialog) {
+        AlertDialog(
+            onDismissRequest = { showCrashPolicyDialog = false },
+            title = { Text(stringResource(R.string.crash_report_policy_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.crash_report_policy_explanation))
+                    CrashReportPolicy.entries.forEach { policy ->
+                        TextButton(
+                            onClick = {
+                                ErrorReporter.setCrashPolicy(context, policy)
+                                showCrashPolicyDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (policy) {
+                                        CrashReportPolicy.ALWAYS -> R.string.crash_policy_always
+                                        CrashReportPolicy.ASK -> R.string.crash_policy_ask
+                                        CrashReportPolicy.NEVER -> R.string.crash_policy_never
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCrashPolicyDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 
 }
 
@@ -3172,12 +3239,14 @@ internal fun SettingsGroup(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.70f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.07f),
                     ),
                 ),
             )
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), GroupShape),
+            .liquidGlassRim(GroupShape)
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), GroupShape),
     ) {
         content()
     }
@@ -3688,6 +3757,9 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
 private fun SettingsCategoryList(
     onOpen: (SettingsCategory) -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenAssistant: () -> Unit,
+    onOpenBugReport: () -> Unit,
+    onOpenAudioMerge: () -> Unit,
 ) {
     SettingsGroup {
         SettingsCategory.entries.forEachIndexed { index, category ->
@@ -3699,6 +3771,27 @@ private fun SettingsCategoryList(
                 onClick = { onOpen(category) },
             )
         }
+        RowDivider()
+        SettingsRow(
+            icon = Icons.Rounded.AutoAwesome,
+            title = stringResource(R.string.auva_assistant),
+            subtitle = stringResource(R.string.assistant_settings_subtitle),
+            onClick = onOpenAssistant,
+        )
+        RowDivider()
+        SettingsRow(
+            icon = Icons.Rounded.BugReport,
+            title = stringResource(R.string.bug_report_title),
+            subtitle = stringResource(R.string.bug_report_settings_subtitle),
+            onClick = onOpenBugReport,
+        )
+        RowDivider()
+        SettingsRow(
+            icon = Icons.Rounded.Merge,
+            title = stringResource(R.string.audio_merge_title),
+            subtitle = stringResource(R.string.audio_merge_settings_subtitle),
+            onClick = onOpenAudioMerge,
+        )
         RowDivider()
         SettingsRow(
             icon = SfIcons.LibraryMusic,

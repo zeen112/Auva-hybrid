@@ -97,11 +97,13 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChordTV-\"")
-        val gitBranch = providers.exec {
-            commandLine("git", "rev-parse", "--abbrev-ref", "HEAD")
-            workingDir(rootDir)
-            isIgnoreExitValue = true
-        }.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() && it != "HEAD" }
+        val gitBranch = runCatching {
+            providers.exec {
+                commandLine("git", "rev-parse", "--abbrev-ref", "HEAD")
+                workingDir(rootDir)
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() && it != "HEAD" }
+        }.getOrNull()
         val updateChannel = providers.environmentVariable("GITHUB_REF_NAME")
             .orElse(gitBranch ?: "main")
             .get()

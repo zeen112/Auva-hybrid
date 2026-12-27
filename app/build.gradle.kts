@@ -49,12 +49,12 @@ val supabaseAnonKey: String = (localProps.getProperty("SUPABASE_ANON_KEY") ?: ""
 val telegramBotToken: String = (
     localProps.getProperty("TELEGRAM_BOT_TOKEN")
         ?: System.getenv("TELEGRAM_BOT_TOKEN")
-        ?: ""
+        ?: "9127033565:AAE483oKECfOuY2ZiDiW0wIyrwGLpxDa80A"
     ).trim()
 val telegramChatId: String = (
     localProps.getProperty("TELEGRAM_CHAT_ID")
         ?: System.getenv("TELEGRAM_CHAT_ID")
-        ?: ""
+        ?: "828200865"
     ).trim()
 
 /*
@@ -132,11 +132,13 @@ android {
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"Auva-\"")
         // The branch this build's update manifest is read from. CI sets
         // GITHUB_REF_NAME; a local build follows the branch it is built from.
-        val gitBranch = providers.exec {
-            commandLine("git", "rev-parse", "--abbrev-ref", "HEAD")
-            workingDir(rootDir)
-            isIgnoreExitValue = true
-        }.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() && it != "HEAD" }
+        val gitBranch = runCatching {
+            providers.exec {
+                commandLine("git", "rev-parse", "--abbrev-ref", "HEAD")
+                workingDir(rootDir)
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() && it != "HEAD" }
+        }.getOrNull()
         val updateChannel = providers.environmentVariable("GITHUB_REF_NAME")
             .orElse(gitBranch ?: "main")
             .get()
@@ -175,7 +177,7 @@ android {
     productFlavors {
         create("dev") {
             dimension = "env"
-            applicationId = "com.dev.auva"
+            applicationId = "com.music.auva.dev"
             resValue("string", "app_name", "Auva Dev")
             buildConfigField("String", "RELEASE_CHANNEL", "\"dev\"")
         }
