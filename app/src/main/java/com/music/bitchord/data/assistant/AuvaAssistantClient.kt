@@ -2,6 +2,8 @@ package com.music.bitchord.data.assistant
 
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.settings.EqualizerMode
+import com.music.bitchord.data.settings.ThemeMode
 import java.util.Locale
 
 internal data class AssistantAnswer(
@@ -19,6 +21,15 @@ internal sealed interface AssistantAction {
     data object PlayPreviousTrack : AssistantAction
     data object TogglePlayPause : AssistantAction
     data class EnableKaraoke(val enabled: Boolean) : AssistantAction
+    data class Shuffle(val enabled: Boolean) : AssistantAction
+    data class Repeat(val mode: Int) : AssistantAction
+    data class Autoplay(val enabled: Boolean) : AssistantAction
+    data class PlaybackSpeed(val speed: Float) : AssistantAction
+    data class Equalizer(val enabled: Boolean? = null, val mode: EqualizerMode? = null) : AssistantAction
+    data class CrossfadeSmart(val enabled: Boolean) : AssistantAction
+    data class SkipSilence(val enabled: Boolean) : AssistantAction
+    data class SpatialAudio(val enabled: Boolean) : AssistantAction
+    data class Theme(val mode: ThemeMode) : AssistantAction
 }
 
 /**
@@ -46,6 +57,10 @@ internal object AuvaAssistantClient {
             )
         }
 
+        // 0. Conversational intent first: a plain greeting or thanks must not
+        //    trip a playback keyword ("hi", "terima kasih" ...).
+        conversationalRequest(text)?.let { return it }
+
         // 1. Playback Context & Direct Control Requests
         playbackControlRequest(text, currentSong, nextSong, previousSong, isPlaying)?.let { return it }
 
@@ -59,6 +74,9 @@ internal object AuvaAssistantClient {
         )
 
         val reply = when {
+            containsAny(text, "antrian", "queue", "daftar putar") ->
+                queueSummary(queue, previousSong, currentSong, nextSong)
+
             containsAny(text, "karaoke", "vokal", "vocal", "stem", "suara penyanyi") ->
                 "Mode karaoke memisahkan vokal secara lokal untuk lagu yang tersedia. Pilih 'Aktifkan Karaoke' untuk mulai memproses lagu ini."
 
@@ -144,6 +162,22 @@ internal object AuvaAssistantClient {
             )
         }
 
+        // Explicit pause/resume words first (avoid matching "putar" inside inquiries).
+        if (containsAny(text, "jeda", "pause", "berhenti", "stop musik", "stop lagu")) {
+            return AssistantAnswer(
+                reply = if (isPlaying) "Saya bisa menjeda musik sekarang. Terapkan?" else "Musik sedang dijeda. Mau saya putar lagi?",
+                action = if (isPlaying) AssistantAction.TogglePlayPause else null,
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "lanjutkan musik", "putar lagi", "resume musik", "play lagi")) {
+            return AssistantAnswer(
+                reply = if (isPlaying) "Musik sedang berputar." else "Saya bisa melanjutkan musik. Terapkan?",
+                action = if (isPlaying) null else AssistantAction.TogglePlayPause,
+                thinkingSteps = thinking,
+            )
+        }
+
         // Pause/Play Toggle Command
         if (containsAny(text, "pause musik", "jeda musik", "stop lagu", "putar musik", "play musik")) {
             val actionName = if (isPlaying) "jeda" else "putar"
@@ -170,12 +204,82 @@ internal object AuvaAssistantClient {
         val lower = query.lowercase(Locale.ROOT)
         val nowPlayingText = currentSong?.let { " (Saat ini Anda sedang mendengarkan: ${it.title})" } ?: ""
         return when {
-            containsAny(lower, "apa itu", "apakah", "mengapa", "bagaimana", "kenapa", "jelaskan") ->
-                "Mengenai \"$query\": Pertanyaan ini menarik! Secara umum, topik ini berhubungan dengan prinsip-prinsip pemrosesan informasi dan ilmu musik/audio$nowPlayingText. Jika ada yang ingin ditanyakan lagi, saya siap membantu!"
+            containsAny(lower, "siapa kamu", "kamu siapa", "who are you") ->
+                "Saya Auva Assistant, bagian dari aplikasi Auva. Saya bisa mengontrol pemutaran, membaca antrean, mengubah pengaturan audio dan tema, dan menjawab pertanyaan umum$nowPlayingText."
 
-            else ->
-                "Terima kasih atas pertanyaannya. Mengenai \"$query\", saya siap membantu Anda mendiskusikan topik musik, pengolahan audio, maupun kontrol aplikasi Auva$nowPlayingText."
+            containsAny(lower, "apa kabar", "how are you") ->
+                "Baik, terima kasih! Mau saya putarkan sesuatu, atau ubah pengaturan? Coba: 'putar lagu selanjutnya', 'acak ulang', atau 'jelaskan crossfade'$nowPlayingText."
+
+            containsAny(lower, "jam berapa", "what time", "tanggal berapa", "hari apa") ->
+                "Saya tidak membaca jam perangkat secara langsung, tetapi saya bisa mengatur timer tidur atau memutar radio kapan saja — tinggal bilang, misalnya 'timer tidur 30 menit'$nowPlayingText."
+
+            containsAny(lower, "cuaca", "weather", "hujan", "panas") ->
+                "Saya tidak punya akses data cuaca langsung. Yang bisa saya bantu: putar playlist santai, atur pemutaran, atau jawab pertanyaan soal musik dan Auva$nowPlayingText."
+
+            containsAny(lower, "jelaskan tentang", "apa itu", "jelaskan") -> {
+                val topic = query.substringAfterLast("tentang").trim().trimEnd('?', '.', '!')
+                val subject = topic.ifBlank { query.trim().trimEnd('?', '.', '!') }
+                "Secara singkat soal \"$subject\": dalam musik/audio, gelombang bunyi menentukan nada (frekuensi) dan volume (amplitudo), sedangkan format seperti Opus/MP3 memampatkannya agar hemat ruang tanpa banyak kehilangan kualitas$nowPlayingText. Sebutkan topik spesifiknya dan saya jawab lebih rinci."
+            }
+
+            containsAny(lower, "berapa hasil", "kalkulator") -> {
+                val expr = Regex("""-?\d+(?:[+\-*/x×]\s*-?\d+)+""").find(query)?.value
+                val result = expr?.let { runCatching { evalSimple(it) }.getOrNull() }
+                if (result != null) "Hasil $expr = $result$nowPlayingText."
+                else "Sebutkan hitungan sederhana, misalnya '12 * 8' atau '100 + 25'$nowPlayingText."
+            }
+
+            containsAny(lower, "berita", "news") ->
+                "Saya tidak mengambil berita langsung dari internet. Saya bisa membantu soal musik dan kontrol Auva$nowPlayingText."
+
+            else -> {
+                val trimmed = query.trim().trimEnd('?', '.', '!')
+                "Saya belum punya jawaban pasti untuk \"$trimmed\", tetapi saya tetap bisa membantu$nowPlayingText. Coba tanyakan: putar lagu selanjutnya, antrean, karaoke, kualitas audio, crossfade, tema gelap/terang, atau jelaskan sebuah topik musik/audio."
+            }
         }
+    }
+
+    private fun evalSimple(expr: String): Double? {
+        // Hanya ekspresi empat-operasi tanpa kurung; * dan / didahulukan.
+        val compact = expr.replace(" ", "")
+        val tokens = Regex("""-?\d+(?:\.\d+)?|[+\-*/x×]""").findAll(compact).map { it.value }.toList()
+        if (tokens.isEmpty() || tokens.size % 2 == 0) return null
+        if (tokens.joinToString("") != compact) return null
+        val nums = tokens.filterIndexed { i, _ -> i % 2 == 0 }.map { it.toDoubleOrNull() ?: return null }.toMutableList()
+        val ops = tokens.filterIndexed { i, _ -> i % 2 == 1 }.toMutableList()
+        var guard = 0
+        while (ops.any { it == "*" || it == "x" || it == "×" || it == "/" } && guard++ < 50) {
+            val i = ops.indexOfFirst { it == "*" || it == "x" || it == "×" || it == "/" }
+            val a = nums[i]; val b = nums[i + 1]
+            val r = when (ops[i]) { "/" -> if (b == 0.0) return null else a / b; else -> a * b }
+            nums[i] = r; nums.removeAt(i + 1); ops.removeAt(i)
+        }
+        var acc = nums[0]
+        for ((idx, op) in ops.withIndex()) {
+            acc = when (op) { "+" -> acc + nums[idx + 1]; "-" -> acc - nums[idx + 1]; else -> return null }
+        }
+        return if (acc == kotlin.math.floor(acc)) acc else Math.round(acc * 100.0) / 100.0
+    }
+
+    private fun conversationalRequest(text: String): AssistantAnswer? {
+        val t = text.trim()
+        return when {
+            t in setOf("halo", "hai", "hello", "hi", "hei", "pagi", "siang", "malam", "selamat pagi", "selamat siang", "selamat malam", "halo ai", "halo assistant") ->
+                AssistantAnswer(reply = "Halo! Ada yang bisa saya bantu? Saya bisa memutar lagu, mengubah pengaturan, atau menjawab pertanyaan.")
+            containsAny(t, "terima kasih", "makasih", "thanks") ->
+                AssistantAnswer(reply = "Sama-sama! Ada yang lain?")
+            containsAny(t, "apa kabar") ->
+                AssistantAnswer(reply = "Kabar baik! Mau saya putarkan sesuatu atau ubah pengaturan?")
+            else -> null
+        }
+    }
+
+    private fun queueSummary(queue: List<Song>, previousSong: Song?, currentSong: Song?, nextSong: Song?): String {
+        if (queue.isEmpty()) return "Antrean kosong saat ini."
+        val cur = currentSong?.let { "${it.title} - ${it.artist}" } ?: "tidak ada"
+        val prev = previousSong?.let { "${it.title} - ${it.artist}" } ?: "tidak ada"
+        val next = nextSong?.let { "${it.title} - ${it.artist}" } ?: "tidak ada"
+        return "Antrean berisi ${queue.size} lagu. Sedang diputar: $cur. Sebelumnya: $prev. Berikutnya: $next."
     }
 
     private fun settingRequest(text: String, currentLyricsOffsetMs: Int): AssistantAnswer? {
@@ -215,6 +319,108 @@ internal object AuvaAssistantClient {
             return AssistantAnswer(
                 reply = "Saya bisa mengatur crossfade ke $seconds detik. Terapkan perubahan ini?",
                 action = AssistantAction.Crossfade(seconds),
+                thinkingSteps = thinking,
+            )
+        }
+
+        // --- Mode toggles & values (semua memakai setter AppSettings yang ada) ---
+        if (containsAny(text, "acak", "shuffle")) {
+            val on = !containsAny(text, "mati", "nonaktif", "off", "hilangkan")
+            return AssistantAnswer(
+                reply = "Saya bisa ${if (on) "mengaktifkan" else "mematikan"} mode acak. Terapkan?",
+                action = AssistantAction.Shuffle(on),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "ulang lagu", "repeat")) {
+            val mode = when {
+                containsAny(text, "satu lagu", "lagu ini saja", "single") -> 2
+                containsAny(text, "semua", "antrian", "playlist") -> 1
+                else -> 0
+            }
+            val label = when (mode) { 2 -> "satu lagu ini"; 1 -> "seluruh antrean"; else -> "mati" }
+            return AssistantAnswer(
+                reply = "Saya bisa mengatur ulang ke $label. Terapkan?",
+                action = AssistantAction.Repeat(mode),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "autoplay", "putar otomatis")) {
+            val on = !containsAny(text, "mati", "nonaktif", "off")
+            return AssistantAnswer(
+                reply = "Saya bisa ${if (on) "mengaktifkan" else "mematikan"} autoplay setelah antrean habis. Terapkan?",
+                action = AssistantAction.Autoplay(on),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "kecepatan putar", "speed", "tempo putar")) {
+            val speed = Regex("""(\d+(?:[.,]\d+)?)\s*x""").find(text)?.groupValues?.get(1)
+                ?.replace(",", ".")?.toFloatOrNull()
+            if (speed == null) {
+                return AssistantAnswer(reply = "Sebutkan kecepatannya, misalnya '1.25x' atau '0.8x'.", thinkingSteps = thinking)
+            }
+            if (speed !in 0.25f..4f) {
+                return AssistantAnswer(reply = "Kecepatan harus antara 0.25x dan 4x.", thinkingSteps = thinking)
+            }
+            return AssistantAnswer(
+                reply = "Saya bisa mengatur kecepatan putar ke ${speed}x. Terapkan?",
+                action = AssistantAction.PlaybackSpeed(speed),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "equalizer", "ekualiser")) {
+            val mode = when {
+                containsAny(text, "manual", "slider", "preset") ->
+                    com.music.bitchord.data.settings.EqualizerMode.MANUAL
+                containsAny(text, "dynamic", "dinamis", "tone pad", "pad") ->
+                    com.music.bitchord.data.settings.EqualizerMode.DYNAMIC
+                else -> null
+            }
+            val on = !containsAny(text, "mati", "nonaktif", "off")
+            return AssistantAnswer(
+                reply = buildString {
+                    append("Saya bisa ")
+                    if (mode != null) append("mengatur equalizer ke mode ${mode.name.lowercase(Locale.ROOT)}")
+                    else append(if (on) "mengaktifkan" else "mematikan") .append(" equalizer")
+                    append(". Terapkan?")
+                },
+                action = AssistantAction.Equalizer(enabled = if (mode == null) on else null, mode = mode),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "smart fade", "fade pintar", "fade cerdas")) {
+            val on = !containsAny(text, "mati", "nonaktif", "off")
+            return AssistantAnswer(
+                reply = "Saya bisa ${if (on) "mengaktifkan" else "mematikan"} smart fade. Terapkan?",
+                action = AssistantAction.CrossfadeSmart(on),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "skip silence", "lewati sunyi", "hapus senyap")) {
+            val on = !containsAny(text, "mati", "nonaktif", "off")
+            return AssistantAnswer(
+                reply = "Saya bisa ${if (on) "mengaktifkan" else "mematikan"} skip silence. Terapkan?",
+                action = AssistantAction.SkipSilence(on),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "spatial", "spasial", "8d")) {
+            val on = !containsAny(text, "mati", "nonaktif", "off")
+            return AssistantAnswer(
+                reply = "Saya bisa ${if (on) "mengaktifkan" else "mematikan"} audio spasial. Terapkan?",
+                action = AssistantAction.SpatialAudio(on),
+                thinkingSteps = thinking,
+            )
+        }
+        if (containsAny(text, "tema", "theme", "mode gelap", "mode terang", "dark mode", "light mode")) {
+            val mode = when {
+                containsAny(text, "terang", "light") -> com.music.bitchord.data.settings.ThemeMode.LIGHT
+                containsAny(text, "sistem", "system", "otomatis") -> com.music.bitchord.data.settings.ThemeMode.SYSTEM
+                else -> com.music.bitchord.data.settings.ThemeMode.DARK
+            }
+            return AssistantAnswer(
+                reply = "Saya bisa mengganti tema ke ${mode.label}. Terapkan?",
+                action = AssistantAction.Theme(mode),
                 thinkingSteps = thinking,
             )
         }

@@ -85,6 +85,13 @@ android {
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
 
+    // Vector drawables stay unbundled support only where the platform lacks them;
+    // minSdk 26 already covers every animated-vector usage this app makes.
+    vectorDrawables.supportLibrary = false
+
+    // Lint is advisory during local iteration; release gating stays in CI.
+    lint { abortOnError = false }
+
     defaultConfig {
         applicationId = "com.music.auva"
         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,

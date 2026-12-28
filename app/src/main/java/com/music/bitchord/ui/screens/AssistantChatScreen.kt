@@ -148,7 +148,19 @@ fun AssistantChatScreen(
             is AssistantAction.PlayNextTrack -> onPlayNext()
             is AssistantAction.PlayPreviousTrack -> onPlayPrevious()
             is AssistantAction.TogglePlayPause -> onTogglePlayPause()
-            is AssistantAction.EnableKaraoke -> onEnableKaraoke()
+            is AssistantAction.EnableKaraoke -> if (action.enabled) onEnableKaraoke()
+            is AssistantAction.Shuffle -> AppSettings.setShuffleEnabled(action.enabled)
+            is AssistantAction.Repeat -> AppSettings.setRepeatMode(action.mode)
+            is AssistantAction.Autoplay -> AppSettings.setAutoplay(action.enabled)
+            is AssistantAction.PlaybackSpeed -> AppSettings.setPlaybackSpeed(action.speed)
+            is AssistantAction.Equalizer -> {
+                action.mode?.let { AppSettings.setEqualizerMode(it) }
+                action.enabled?.let { AppSettings.setEqualizerEnabled(it) }
+            }
+            is AssistantAction.CrossfadeSmart -> AppSettings.setSmartFadeEnabled(action.enabled)
+            is AssistantAction.SkipSilence -> AppSettings.setSkipSilence(action.enabled)
+            is AssistantAction.SpatialAudio -> AppSettings.setSpatialAudio(action.enabled)
+            is AssistantAction.Theme -> AppSettings.setThemeMode(action.mode)
             null -> return
         }
     }
@@ -526,4 +538,21 @@ private fun actionDescription(action: AssistantAction): String = when (action) {
     is AssistantAction.PlayPreviousTrack -> "Kembali ke lagu sebelumnya"
     is AssistantAction.TogglePlayPause -> "Mengubah status pemutaran (Play / Pause)"
     is AssistantAction.EnableKaraoke -> "Mengaktifkan mode karaoke & pemisahan vokal"
+    is AssistantAction.Shuffle -> if (action.enabled) "Mengaktifkan mode acak" else "Mematikan mode acak"
+    is AssistantAction.Repeat -> when (action.mode) {
+        2 -> "Mengulang lagu ini saja"
+        1 -> "Mengulang seluruh antrean"
+        else -> "Mematikan ulang (repeat)"
+    }
+    is AssistantAction.Autoplay -> if (action.enabled) "Mengaktifkan autoplay setelah antrean habis" else "Mematikan autoplay"
+    is AssistantAction.PlaybackSpeed -> "Mengatur kecepatan putar ke ${action.speed}x"
+    is AssistantAction.Equalizer -> buildString {
+        append("Equalizer")
+        action.mode?.let { append(" ke mode ${it.name.lowercase()}") }
+        action.enabled?.let { append(if (it) " (aktif)" else " (nonaktif)") }
+    }
+    is AssistantAction.CrossfadeSmart -> if (action.enabled) "Mengaktifkan smart fade" else "Mematikan smart fade"
+    is AssistantAction.SkipSilence -> if (action.enabled) "Melewati bagian senyap otomatis" else "Tidak melewati senyap lagi"
+    is AssistantAction.SpatialAudio -> if (action.enabled) "Mengaktifkan audio spasial" else "Mematikan audio spasial"
+    is AssistantAction.Theme -> "Mengganti tema ke ${action.mode.label}"
 }
