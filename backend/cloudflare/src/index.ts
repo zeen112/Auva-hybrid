@@ -18,10 +18,11 @@
  */
 import * as P from "./protocol";
 import { PartyDO } from "./party-do";
+import { HandoffDO } from "./handoff-do";
 import { PresenceDO, presenceStub } from "./presence-do";
 import type { Env } from "./env";
 
-export { PartyDO, PresenceDO };
+export { PartyDO, PresenceDO, HandoffDO };
 
 // ---------------------------------------------------------------------------
 // Rate limit per IP — in-memory per isolate (best-effort).
@@ -159,6 +160,34 @@ export default {
       );
     }
 
+    // Relay handoff Auva Web <-> aplikasi (DO per kode, TTL 15 menit).
+    if (path === "/api/handoff" && (request.method === "POST" || request.method === "GET")) {
+      const code = url.searchParams.get("code") ?? "";
+      let stub = null;
+      if (request.method === "POST") {
+        try {
+          const body = (await request.clone().json()) as { code?: string };
+          stub = env.HANDOFF_DO.get(env.HANDOFF_DO.idFromName(String(body?.code ?? "").trim().toUpperCase()));
+        } catch {
+          return withCors(P.jsonError(400, "invalid_json", "JSON tidak valid."), request, env);
+        }
+      } else {
+        stub = env.HANDOFF_DO.get(env.HANDOFF_DO.idFromName(code.trim().toUpperCase()));
+      }
+      const res = await stub.fetch(request);
+      return withCors(res, request, env);
+    }
+
+    // Updater head unit: manifest menyatu; APK diteruskan ke R2 bila dikonfigurasi.
+    if (path === "/headunit/version.json" && request.method === "GET") {
+      return withCors(await handleHeadunitManifest(request, env), request, env);
+    }
+    if (path === "/headunit/auva-headunit.apk" && request.method === "GET") {
+      const apkUrl = (env.HEADUNIT_APK_URL ?? "").trim();
+      if (!apkUrl) return withCors(P.jsonError(404, "not_found", "APK belum dipublikasikan."), request, env);
+      return Response.redirect(apkUrl, 302);
+    }
+
     // Buat party.
     if (path === "/api/parties" && request.method === "POST") {
       return withCors(await handleCreateParty(request, env), request, env);
@@ -260,4 +289,20 @@ async function handleCreateParty(request: Request, env: Env): Promise<Response> 
     return res; // 201 sukses, atau error lain diteruskan apa adanya.
   }
   return P.jsonError(503, "code_exhausted", "Could not allocate a party code.");
+}
+
+async function handleHeadunitManifest(request: Request, env: Env): Promise<Response> {
+  const apkUrl = (env.HEADUNIT_APK_URL ?? "").trim();
+  try {
+    const upstream = await fetch("https://raw.githubusercontent.com/zeen112/Auva-headunit/main/version.json", { cf: { cacheTtl: 60 } });
+    if (upstream.ok) {
+      const data = (await upstream.json()) as Record<string, unknown>;
+      if (apkUrl) data.apkUrl = apkUrl;
+      return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60" },
+      });
+    }
+  } catch {}
+  return P.jsonError(502, "manifest_unavailable", "Manifest head unit tidak tersedia.");
 }

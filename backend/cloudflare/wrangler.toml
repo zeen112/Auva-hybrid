@@ -24,9 +24,11 @@ workers_dev = true
 HEARTBEAT_MS = "5000"
 # Origin browser yang diizinkan, dipisah koma — HANYA untuk web player.
 # Client Android tidak mengirim Origin, jadi daftar ini boleh kosong.
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://auva-web.vercel.app"
 # Batas pembuatan party per IP per menit (sama dengan JAM_CREATE_RATE_PER_MINUTE).
 CREATE_RATE_PER_MINUTE = "2"
+# URL APK head unit (R2/custom domain). Kosong = manifest repo yang dipakai apa adanya.
+HEADUNIT_APK_URL = ""
 
 [[durable_objects.bindings]]
 name = "PARTY_DO"
@@ -36,9 +38,17 @@ class_name = "PartyDO"
 name = "PRESENCE_DO"
 class_name = "PresenceDO"
 
+[[durable_objects.bindings]]
+name = "HANDOFF_DO"
+class_name = "HandoffDO"
+
 # Migrasi v1: kedua class di atas dibuat sebagai SQLite-backed Durable Objects.
 # PENTING: Free plan HANYA bisa membuat SQLite-backed DO (bukan KV-backed).
 # Jangan ganti ke `new_classes` (KV) tanpa pindah ke Workers Paid.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PartyDO", "PresenceDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HandoffDO"]

@@ -10,9 +10,13 @@ export interface Env {
   PARTY_DO: DurableObjectNamespace;
   /** Satu DO global untuk penghitung "aplikasi terbuka" (presence). */
   PRESENCE_DO: DurableObjectNamespace;
+  /** Satu DO per kode pairing handoff (QR Auva Web <-> aplikasi). */
+  HANDOFF_DO: DurableObjectNamespace;
 
   /** Interval heartbeat state (ms). Default 5000 — sama seperti Go. */
   HEARTBEAT_MS?: string;
+  /** URL APK head unit (R2/custom domain). Kosong = manifest repo yang dipakai apa adanya. */
+  HEADUNIT_APK_URL?: string;
   /** Origin browser yang diizinkan, dipisah koma. Client Android tidak pakai. */
   ALLOWED_ORIGINS?: string;
   /** Batas pembuatan party per IP per menit. Default 2 — sama seperti Go. */
