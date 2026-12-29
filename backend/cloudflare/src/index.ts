@@ -315,6 +315,17 @@ async function handleCreateParty(request: Request, env: Env): Promise<Response> 
 }
 
 async function handleHeadunitManifest(request: Request, env: Env): Promise<Response> {
+  const bucket = env.AUVA_HEADUNIT;
+  if (bucket) {
+    const obj = await bucket.get("version.json");
+    if (obj) {
+      const text = await obj.text();
+      return new Response(text, {
+        status: 200,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60" },
+      });
+    }
+  }
   const apkUrl = (env.HEADUNIT_APK_URL ?? "").trim();
   try {
     const upstream = await fetch("https://raw.githubusercontent.com/zeen112/Auva-headunit/main/version.json", { cf: { cacheTtl: 60 } });
