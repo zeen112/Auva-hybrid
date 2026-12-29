@@ -157,6 +157,7 @@ import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.recovery.SourceFailureRecovery
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.MagicChordsClient
+import com.music.bitchord.playback.smart.WebChordSources
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.data.chords.ChordTimelineStore
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
@@ -1566,8 +1567,16 @@ class PlaybackService : MediaLibraryService() {
                     try {
                         val totalMs = (durationSeconds * 1000.0).takeIf { it > 0.0 }
                         val online = MagicChordsClient.analyze(videoId)
+                        val webChords = if (online.isNullOrEmpty()) {
+                            runCatching {
+                                val songMeta = item.toSong()
+                                WebChordSources.fetch(songMeta.title, songMeta.artist)
+                            }.getOrNull()
+                        } else null
                         val segments = if (!online.isNullOrEmpty()) {
                             online
+                        } else if (!webChords.isNullOrEmpty()) {
+                            webChords
                         } else {
                             trackAnalyzer.chordTimeline(
                                 trackId = videoId,
