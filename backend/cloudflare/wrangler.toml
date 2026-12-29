@@ -28,7 +28,7 @@ ALLOWED_ORIGINS = "https://auva-web.vercel.app"
 # Batas pembuatan party per IP per menit (sama dengan JAM_CREATE_RATE_PER_MINUTE).
 CREATE_RATE_PER_MINUTE = "2"
 # URL APK head unit (R2/custom domain). Kosong = manifest repo yang dipakai apa adanya.
-HEADUNIT_APK_URL = ""
+HEADUNIT_APK_URL = "https://auva-listen-together.auva-music.workers.dev/headunit/auva-headunit.apk"
 
 [[durable_objects.bindings]]
 name = "PARTY_DO"
@@ -52,3 +52,7 @@ new_sqlite_classes = ["PartyDO", "PresenceDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["HandoffDO"]
+
+[[r2_buckets]]
+bucket_name = "auva-headunit"
+binding = "AUVA_HEADUNIT"

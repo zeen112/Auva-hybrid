@@ -183,6 +183,29 @@ export default {
       return withCors(await handleHeadunitManifest(request, env), request, env);
     }
     if (path === "/headunit/auva-headunit.apk" && request.method === "GET") {
+      const bucket = env.AUVA_HEADUNIT;
+      if (bucket) {
+        const obj = await bucket.get("auva-headunit.apk");
+        if (!obj) return withCors(P.jsonError(404, "not_found", "APK belum dipublikasikan."), request, env);
+        const headers = new Headers();
+        obj.writeHttpMetadata(headers);
+        headers.set("Content-Type", "application/vnd.android.package-archive");
+        headers.set("Cache-Control", "public, max-age=300");
+        const range = request.headers.get("Range");
+        if (range && obj.range) {
+          const m = range.match(/bytes=(\d*)-(\d*)/);
+          const start = m && m[1] ? Number(m[1]) : 0;
+          const end = m && m[2] ? Number(m[2]) : obj.size - 1;
+          const sliced = await bucket.get("auva-headunit.apk", { range: { offset: start, length: end - start + 1 } });
+          if (sliced) {
+            headers.set("Content-Range", `bytes ${start}-${end}/${obj.size}`);
+            headers.set("Accept-Ranges", "bytes");
+            return new Response(sliced.body, { status: 206, headers });
+          }
+        }
+        headers.set("Accept-Ranges", "bytes");
+        return new Response(obj.body, { headers });
+      }
       const apkUrl = (env.HEADUNIT_APK_URL ?? "").trim();
       if (!apkUrl) return withCors(P.jsonError(404, "not_found", "APK belum dipublikasikan."), request, env);
       return Response.redirect(apkUrl, 302);

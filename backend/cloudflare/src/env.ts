@@ -12,6 +12,8 @@ export interface Env {
   PRESENCE_DO: DurableObjectNamespace;
   /** Satu DO per kode pairing handoff (QR Auva Web <-> aplikasi). */
   HANDOFF_DO: DurableObjectNamespace;
+  /** Bucket R2 APK head unit (route /headunit/auva-headunit.apk). */
+  AUVA_HEADUNIT?: R2Bucket;
 
   /** Interval heartbeat state (ms). Default 5000 — sama seperti Go. */
   HEARTBEAT_MS?: string;
