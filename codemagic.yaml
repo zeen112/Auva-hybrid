@@ -1,0 +1,184 @@
+workflows:
+  android-studio-dev:
+    name: Android Studio Dev Release
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        # Build properties; override di Codemagic (Code Signing / Environment variables) bila perlu.
+        LISTEN_TOGETHER_SERVER: "https://auva-listen-together.auva-music.workers.dev"
+        TELEGRAM_BOT_TOKEN: ""
+        TELEGRAM_CHAT_ID: ""
+        # Opsional: signing yang sama dengan repo. Isi sebagai secret variables di Codemagic:
+        AUVA_KEYSTORE_BASE64: ""
+        AUVA_STORE_PASSWORD: ""
+        AUVA_KEY_ALIAS: ""
+        AUVA_KEY_PASSWORD: ""
+      groups:
+        - auva-secrets
+      xcode: latest
+      cocoapods: default
+      node: default
+      java: 17
+    triggering:
+      events:
+        - push
+      branch: android-studio
+    scripts:
+      - name: Set up local.properties
+        script: |
+          {
+            echo "LISTEN_TOGETHER_SERVER=${LISTEN_TOGETHER_SERVER:-https://auva-listen-together.auva-music.workers.dev}"
+            echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}"
+            echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}"
+          } > local.properties
+      - name: Create signing key
+        script: |
+          if [ -n "${AUVA_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$AUVA_KEYSTORE_BASE64" | base64 -d > auva-release.jks
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=$AUVA_STORE_PASSWORD"
+              echo "keyAlias=$AUVA_KEY_ALIAS"
+              echo "keyPassword=$AUVA_KEY_PASSWORD"
+            } > keystore.properties
+          else
+            keytool -genkeypair -v \
+              -keystore auva-release.jks \
+              -storepass auva-hybrid -keypass auva-hybrid \
+              -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=auva-hybrid"
+              echo "keyAlias=auva"
+              echo "keyPassword=auva-hybrid"
+            } > keystore.properties
+          fi
+      - name: Set up Rust (arm64)
+        script: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          fi
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Build Rust core (arm64-v8a)
+        script: |
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK_DIR" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)
+            yes | "$SDKMANAGER" "ndk;27.0.12077973" >/dev/null
+            NDK_DIR="$ANDROID_HOME/ndk/27.0.12077973"
+          fi
+          export ANDROID_NDK_HOME="$NDK_DIR"
+          export ANDROID_NDK_ROOT="$NDK_DIR"
+          cd rust
+          cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release -p auva-jni
+      - name: Build Android Dev Release APK
+        script: |
+          ./gradlew :app:assembleDevRelease --no-daemon -Pbitchord.bundleWear=false
+      - name: Rename APK (dev marker)
+        script: |
+          for f in app/build/outputs/apk/dev/release/*.apk; do
+            [ -f "$f" ] || continue
+            dir=$(dirname "$f")
+            base=$(basename "$f" .apk)
+            if ! echo "$base" | grep -qi "dev"; then
+              mv "$f" "$dir/${base}-dev.apk"
+            fi
+          done
+    artifacts:
+      - app/build/outputs/apk/dev/release/*.apk
+    publishing:
+      scripts:
+        - name: Rename artifact
+          script: |
+            echo "Dev APK siap di folder artifacts Codemagic."
+
+  android-studio-prod:
+    name: Android Studio Prod Release
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        LISTEN_TOGETHER_SERVER: "https://auva-listen-together.auva-music.workers.dev"
+        TELEGRAM_BOT_TOKEN: ""
+        TELEGRAM_CHAT_ID: ""
+        AUVA_KEYSTORE_BASE64: ""
+        AUVA_STORE_PASSWORD: ""
+        AUVA_KEY_ALIAS: ""
+        AUVA_KEY_PASSWORD: ""
+      groups:
+        - auva-secrets
+      xcode: latest
+      cocoapods: default
+      node: default
+      java: 17
+    triggering:
+      events:
+        - manual
+      branch: android-studio
+    scripts:
+      - name: Set up local.properties
+        script: |
+          {
+            echo "LISTEN_TOGETHER_SERVER=${LISTEN_TOGETHER_SERVER:-https://auva-listen-together.auva-music.workers.dev}"
+            echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}"
+            echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}"
+          } > local.properties
+      - name: Create signing key
+        script: |
+          if [ -n "${AUVA_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$AUVA_KEYSTORE_BASE64" | base64 -d > auva-release.jks
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=$AUVA_STORE_PASSWORD"
+              echo "keyAlias=$AUVA_KEY_ALIAS"
+              echo "keyPassword=$AUVA_KEY_PASSWORD"
+            } > keystore.properties
+          else
+            keytool -genkeypair -v \
+              -keystore auva-release.jks \
+              -storepass auva-hybrid -keypass auva-hybrid \
+              -alias auva -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Auva Hybrid, OU=Dev, O=Auva, L=Jakarta, ST=JK, C=ID"
+            {
+              echo "storeFile=auva-release.jks"
+              echo "storePassword=auva-hybrid"
+              echo "keyAlias=auva"
+              echo "keyPassword=auva-hybrid"
+            } > keystore.properties
+          fi
+      - name: Set up Rust (arm64)
+        script: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          fi
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Build Rust core (arm64-v8a)
+        script: |
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK_DIR" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)
+            yes | "$SDKMANAGER" "ndk;27.0.12077973" >/dev/null
+            NDK_DIR="$ANDROID_HOME/ndk/27.0.12077973"
+          fi
+          export ANDROID_NDK_HOME="$NDK_DIR"
+          export ANDROID_NDK_ROOT="$NDK_DIR"
+          cd rust
+          cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release -p auva-jni
+      - name: Build Android Prod Release APK
+        script: |
+          ./gradlew :app:assembleProdRelease --no-daemon -Pbitchord.bundleWear=false
+    artifacts:
+      - app/build/outputs/apk/prod/release/*.apk
+    publishing:
+      scripts:
+        - name: Rename artifact
+          script: |
+            echo "Prod APK siap di folder artifacts Codemagic."
