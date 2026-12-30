@@ -1354,7 +1354,7 @@ fun SettingsScreen(
                 )
             }
             val playerThemeTitle = stringResource(R.string.player_theme)
-            val selectablePlayerThemes = listOf(PlayerTheme.DEFAULT, PlayerTheme.SIMPLE, PlayerTheme.COVER_TINT)
+            val selectablePlayerThemes = listOf(PlayerTheme.DEFAULT, PlayerTheme.SIMPLE, PlayerTheme.COVER_TINT, PlayerTheme.SPOTLIGHT, PlayerTheme.CINEMA, PlayerTheme.MONO)
             val effectivePlayerTheme = if (playerTheme == PlayerTheme.LEGACY) PlayerTheme.DEFAULT else playerTheme
             row(playerThemeTitle, "background", "player", "glass", "liquid", "blur", "cover", "tint") {
                 SettingsRow(
@@ -2711,6 +2711,9 @@ private fun PlayerTheme.localizedLabel(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_liquid_glass
         PlayerTheme.SIMPLE -> R.string.player_theme_frosted
         PlayerTheme.COVER_TINT -> R.string.player_theme_cover_tint
+        PlayerTheme.SPOTLIGHT -> R.string.player_theme_spotlight
+        PlayerTheme.CINEMA -> R.string.player_theme_cinema
+        PlayerTheme.MONO -> R.string.player_theme_mono
         PlayerTheme.LEGACY -> R.string.player_theme_liquid_glass
     },
 )
@@ -2721,6 +2724,9 @@ private fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_liquid_glass_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_frosted_subtitle
         PlayerTheme.COVER_TINT -> R.string.player_theme_cover_tint_subtitle
+        PlayerTheme.SPOTLIGHT -> R.string.player_theme_spotlight_subtitle
+        PlayerTheme.CINEMA -> R.string.player_theme_cinema_subtitle
+        PlayerTheme.MONO -> R.string.player_theme_mono_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_liquid_glass_subtitle
     },
 )

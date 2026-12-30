@@ -1345,7 +1345,7 @@ fun NowPlayingScreen(
     val effectivePlayerTheme = if (playerTheme == PlayerTheme.LEGACY) PlayerTheme.DEFAULT else playerTheme
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
-    val tintsOffClip = effectivePlayerTheme != PlayerTheme.SIMPLE
+    val tintsOffClip = effectivePlayerTheme != PlayerTheme.SIMPLE && effectivePlayerTheme != PlayerTheme.MONO
     // How often those colours are re-read — see CanvasArtworkPlayer's
     // refreshFrameEveryMs.
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
@@ -2330,8 +2330,9 @@ fun NowPlayingScreen(
         artPx = ART_PX,
         seed = blurSeed,
         currentSelectionOnly = ambient.direct != null,
-        prepare = effectivePlayerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
-            lyricsOpen || queueOpen || playerPrewarmStage >= 1,
+        prepare = effectivePlayerTheme == PlayerTheme.SIMPLE || effectivePlayerTheme == PlayerTheme.SPOTLIGHT ||
+            effectivePlayerTheme == PlayerTheme.CINEMA || effectivePlayerTheme == PlayerTheme.MONO ||
+            landscape || tabletArtworkBackdrop || lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     val blurMix = ambient.mixFor(blurSeed != null)
     val heldBlurAvailable = remember(blurMix) {
@@ -2574,7 +2575,8 @@ fun NowPlayingScreen(
         // And off everywhere with "Disable blend effects".
         chrome = !disableBlendEffects && !videoFullscreen,
         softened = !spotifyCanvasPresentation &&
-            (effectivePlayerTheme == PlayerTheme.DEFAULT || effectivePlayerTheme == PlayerTheme.COVER_TINT),
+            (effectivePlayerTheme == PlayerTheme.DEFAULT || effectivePlayerTheme == PlayerTheme.COVER_TINT ||
+                effectivePlayerTheme == PlayerTheme.SPOTLIGHT || effectivePlayerTheme == PlayerTheme.MONO),
         frost = frost,
         live = spotifyCanvasPresentation,
         // Not the host's ⋯ menu: that takes its own still, of everything.
@@ -3188,14 +3190,20 @@ fun NowPlayingScreen(
                 // Cover Tint: clean cover-color tint under the main player, blur on panels.
                 val legacyMeshBackdrop = false
                 val artworkMeshBackdrop = !tabletArtworkBackdrop && effectivePlayerTheme == PlayerTheme.DEFAULT
-                val coverTintBackdrop = !tabletArtworkBackdrop && effectivePlayerTheme == PlayerTheme.COVER_TINT
+                val coverTintBackdrop = !tabletArtworkBackdrop &&
+                    (effectivePlayerTheme == PlayerTheme.COVER_TINT || effectivePlayerTheme == PlayerTheme.MONO)
+                val spotlightBackdrop = !tabletArtworkBackdrop && effectivePlayerTheme == PlayerTheme.SPOTLIGHT
+                val cinemaBackdrop = !tabletArtworkBackdrop && effectivePlayerTheme == PlayerTheme.CINEMA
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&
-                        (effectivePlayerTheme == PlayerTheme.SIMPLE || tabletArtworkBackdrop || blurAvailable) &&
+                        (effectivePlayerTheme == PlayerTheme.SIMPLE || effectivePlayerTheme == PlayerTheme.SPOTLIGHT ||
+                            effectivePlayerTheme == PlayerTheme.CINEMA || tabletArtworkBackdrop || blurAvailable) &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
                         (!artworkMeshBackdrop || lyricsOpen || queueOpen) &&
-                        (!coverTintBackdrop || lyricsOpen || queueOpen)
+                        (!coverTintBackdrop || lyricsOpen || queueOpen) &&
+                        (!spotlightBackdrop || lyricsOpen || queueOpen) &&
+                        (!cinemaBackdrop || lyricsOpen || queueOpen)
                     ) 1f else 0f,
                     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
@@ -3264,12 +3272,71 @@ fun NowPlayingScreen(
                             },
                         )
                     }
-                    if (coverTintBackdrop) {
+                    if (spotlightBackdrop) {
+                        // Sorotan: warna sampul tapi digelapkan jauh + vignette radial,
+                        // sisanya dibiarkan tajam agar sampul kecil di atas benar-benar menonjol.
                         val tint = remember(ambient.incoming?.palette) {
                             val slots = ambient.incoming?.palette?.colors
                             val first = slots?.getOrNull(0) ?: Color(0xFF1C1C1E)
                             val second = slots?.getOrNull(1) ?: first
-                            androidx.compose.ui.graphics.lerp(first, second, 0.35f).copy(alpha = 0.92f)
+                            androidx.compose.ui.graphics.lerp(first, second, 0.35f).copy(alpha = 0.96f)
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier)
+                                .graphicsLayer { alpha = if (spotifyCanvasPresentation || fullArtworkBackdropAlpha >= 1f) 0f else 1f }
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.55f),
+                                            androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.85f),
+                                            Color.Black,
+                                        )
+                                    )
+                                ),
+                        )
+                    }
+                    if (cinemaBackdrop) {
+                        // Sinema: gradasi terang dari warna sampul ke hitam pekat di bawah,
+                        // tanpa blur — sampul/video terasa seperti layar bioskop.
+                        val tint = remember(ambient.incoming?.palette) {
+                            val slots = ambient.incoming?.palette?.colors
+                            val first = slots?.getOrNull(0) ?: Color(0xFF1C1C1E)
+                            val second = slots?.getOrNull(1) ?: first
+                            androidx.compose.ui.graphics.lerp(first, second, 0.3f).copy(alpha = 0.98f)
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier)
+                                .graphicsLayer { alpha = if (spotifyCanvasPresentation || fullArtworkBackdropAlpha >= 1f) 0f else 1f }
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            tint,
+                                            androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.25f),
+                                            Color.Black,
+                                        )
+                                    )
+                                ),
+                        )
+                    }
+                    if (coverTintBackdrop) {
+                        val tint = remember(ambient.incoming?.palette, effectivePlayerTheme) {
+                            if (effectivePlayerTheme == PlayerTheme.MONO) {
+                                // Mono: abu netral dari luminansi warna dominan sampul.
+                                val slots = ambient.incoming?.palette?.colors
+                                val first = slots?.getOrNull(0) ?: Color(0xFF1C1C1E)
+                                val lum = (0.299f * first.red + 0.587f * first.green + 0.114f * first.blue)
+                                    .coerceIn(0.08f, 0.42f)
+                                Color(red = lum, green = lum, blue = lum, alpha = 0.95f)
+                            } else {
+                                val slots = ambient.incoming?.palette?.colors
+                                val first = slots?.getOrNull(0) ?: Color(0xFF1C1C1E)
+                                val second = slots?.getOrNull(1) ?: first
+                                androidx.compose.ui.graphics.lerp(first, second, 0.35f).copy(alpha = 0.92f)
+                            }
                         }
                         Box(
                             Modifier

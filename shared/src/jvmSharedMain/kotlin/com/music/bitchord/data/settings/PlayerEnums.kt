@@ -38,6 +38,15 @@ enum class PlayerTheme {
     /** Cover-driven color tint, cleaner and flatter than blur. */
     COVER_TINT,
 
+    /** Spotlight: the cover sharp and large over a deep vignette of its own colors. */
+    SPOTLIGHT,
+
+    /** Cinema: the cover/video fills the backdrop, chrome stays minimal and letterboxed. */
+    CINEMA,
+
+    /** Mono: monochrome cover treatment with a single accent for the playing state. */
+    MONO,
+
     /** Legacy mesh kept for persisted-value compatibility; not shown in UI. */
     LEGACY,
 }

@@ -418,6 +418,12 @@
     <string name="player_theme_liquid_glass_subtitle">Apple-like liquid glass with soft depth and cover colors</string>
     <string name="player_theme_frosted_subtitle">Blurred cover with a frosted glass feel</string>
     <string name="player_theme_cover_tint_subtitle">Clean cover-color tint with lighter glass chrome</string>
+    <string name="player_theme_spotlight">Spotlight</string>
+    <string name="player_theme_cinema">Cinema</string>
+    <string name="player_theme_mono">Mono</string>
+    <string name="player_theme_spotlight_subtitle">Cover sharp over a deep vignette of its own colours</string>
+    <string name="player_theme_cinema_subtitle">Bright cover gradient fading to black, minimal chrome</string>
+    <string name="player_theme_mono_subtitle">Monochrome cover treatment with a calm neutral backdrop</string>
     <string name="player_theme_default">Default</string>
     <string name="player_theme_legacy">Legacy</string>
     <string name="player_theme_simple">Simple</string>

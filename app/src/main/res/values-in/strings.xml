@@ -926,9 +926,15 @@
     <string name="player_theme_liquid_glass">Liquid Glass</string>
     <string name="player_theme_frosted">Frosted</string>
     <string name="player_theme_cover_tint">Cover Tint</string>
+    <string name="player_theme_spotlight">Sorotan</string>
+    <string name="player_theme_cinema">Sinema</string>
+    <string name="player_theme_mono">Mono</string>
     <string name="player_theme_liquid_glass_subtitle">Nuansa kaca cair ala Apple dengan kedalaman lembut dan warna sampul</string>
     <string name="player_theme_frosted_subtitle">Sampul diburamkan dengan rasa kaca buram</string>
     <string name="player_theme_cover_tint_subtitle">Tint warna sampul yang bersih dengan chrome kaca lebih ringan</string>
+    <string name="player_theme_spotlight_subtitle">Sampul tajam di atas vignette pekat warna sampulnya sendiri</string>
+    <string name="player_theme_cinema_subtitle">Gradasi sampul terang memudar ke hitam, chrome minimal</string>
+    <string name="player_theme_mono_subtitle">Perlakuan sampul monokrom dengan latar netral yang tenang</string>
 
     <string name="liquid_glass">Kaca Cair</string>
 
