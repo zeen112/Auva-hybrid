@@ -134,6 +134,29 @@ jobs:
             done
           fi
 
+      - name: Upload APK ke Cloudflare R2 & hapus dari GitHub
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "58ce3900f444add4316535478e03779f"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/prod/release"
+          [ "${{ inputs.production }}" = "true" ] || APK_DIR="app/build/outputs/apk/dev/release"
+          APK=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1)
+          [ -n "$APK" ] || { echo "APK tidak ditemukan di $APK_DIR"; exit 1; }
+          NAME=$(basename "$APK")
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          SIZE=$(stat -c%s "$APK")
+          echo "Upload $NAME ($SIZE bytes, sha256 $SHA)"
+          curl -sS -X PUT             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             -H "Content-Type: application/vnd.android.package-archive"             --data-binary @"$APK"             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/auva-app/objects/$NAME"             | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d.get("success"), d'
+          echo "APK tersimpan di R2 bucket auva-app/$NAME"
+          # Hapus seluruh artifact GitHub untuk run ini agar kuota storage hemat (file sudah aman di R2).
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].id' | while read -r aid; do
+            [ -n "$aid" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$aid" >/dev/null 2>&1 || true
+          done
+          echo "Artifact GitHub run ini dihapus."
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
